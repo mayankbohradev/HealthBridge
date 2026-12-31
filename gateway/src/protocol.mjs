@@ -1,3 +1,4 @@
+import gateway from '../package.json' with {type:'json'};
 import {card,readCard,describe} from './cards.mjs';
 import {ask} from './relay.mjs';
 const writeTools = new Set(['delete_nutrition_log','log_nutrition','log_caffeine_event','log_daily_check_in','log_workout_rpe','save_beverage_profile','log_caffeine_free_day']);
@@ -132,7 +133,7 @@ export async function serve(request, env, agent, canWrite) {
   if (method==='initialize') return ok({
     protocolVersion:supported.includes(params?.protocolVersion)?params.protocolVersion:version,
     instructions:'For tonight use get_bedtime_forecast. Separate recorded forecasts from previews. Check get_prediction_accuracy for prospective results by stage. Targets are goals. Never delay a caffeine cutoff based on a late forecast. Use get_daily_summary or get_weekly_summary for health summaries. All food intake comes from Health Connect only. Use nutrition.totals once. Do not add meals, daily rows, other tools, Samsung food, calorie targets or energy burned to those totals. Report unavailable and partial intake explicitly. Never fall back to Samsung nutrition. For meals and drinks use log_nutrition once with the actual consumption time if known. Prefer a label or saved beverage profile. Show the automatic caffeine estimate and uncertainty. Do not call log_caffeine_event for an already logged serving. Unknown days are not caffeine-free. For caffeine timing use get_caffeine_window or caffeineWindow in a fresh wellness report. Lead with cutoffs.personalized, compare goal and forecast, and report learning status and missing intake. A later forecast does not extend the personalized cutoff. Never treat these estimates as safe doses. Predictions are wellness estimates.',
-    capabilities:{tools:{listChanged:false},resources:{listChanged:false}},serverInfo:{name:'HealthBridge',version:'4.5'}
+    capabilities:{tools:{listChanged:false},resources:{listChanged:false}},serverInfo:{name:'HealthBridge',version:gateway.version}
   });
   if (method==='resources/list') return ok({resources:[card]});
   if (method==='resources/templates/list') return ok({resourceTemplates:[]});

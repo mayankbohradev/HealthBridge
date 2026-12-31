@@ -1,3 +1,4 @@
+import gateway from '../package.json' with {type:'json'};
 import {names} from './examples.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -72,7 +73,10 @@ test('authenticated MCP, REST, Google-style discovery, reconnect and OAuth PKCE'
   assert.equal(meta.outputSchema.type,'object');
   assert.equal(meta.annotations.readOnlyHint,true);
   const started=await (await rpc('initialize',{protocolVersion:'2025-11-25'})).json();
-  assert.equal(started.result.serverInfo.version,'4.5');
+  assert.equal(started.result.serverInfo.version,gateway.version);
+  const health = await fetch(base+'/health');
+  assert.equal(health.status,200);
+  assert.equal((await health.json()).version,gateway.version);
   assert.match(started.result.instructions,/Health Connect only/);
   assert.equal((await (await rpc('tools/list')).json()).result.tools.length,6);
   assert.equal((await call('get_daily_summary')).status,200);

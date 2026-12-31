@@ -91,7 +91,7 @@ internal class McpServerManager(
     }
 
     private fun newSession() = Server(
-        Implementation(name = "HealthBridge", version = "4.5"),
+        Implementation(name = "HealthBridge", version = BuildConfig.VERSION_NAME),
         ServerOptions(capabilities = ServerCapabilities(tools = ServerCapabilities.Tools(listChanged = false))),
         instructionsProvider = { summaryInstructions }
     ).apply {

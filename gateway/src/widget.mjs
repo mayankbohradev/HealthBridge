@@ -1,3 +1,4 @@
+import gateway from '../package.json' with {type:'json'};
 // A self-contained MCP Apps view. No remote assets, calls, persistent storage or write controls.
 import {style, marks} from './presentation.mjs';
 import {caffeineCards} from './caffeine.mjs';
@@ -1119,7 +1120,7 @@ const script=String.raw`(function view(){
       if(method==='ui/notifications/host-context-changed')hostAppearance(params);
       if(method==='ui/notifications/tool-result')receive(params);
     });
-    notify('ui/initialize',{appInfo:{name:'HealthBridge',version:'4.5.0'},appCapabilities:{},protocolVersion:'2026-01-26'},1);
+    notify('ui/initialize',{appInfo:{name:'HealthBridge',version:${JSON.stringify(gateway.version)}},appCapabilities:{},protocolVersion:'2026-01-26'},1);
   }
   function fromHost(value){
     if(!value)return;

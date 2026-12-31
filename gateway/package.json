@@ -1,5 +1,6 @@
 {
   "name": "healthbridge-gateway",
+  "version": "4.5.3",
   "private": true,
   "type": "module",
   "scripts": {

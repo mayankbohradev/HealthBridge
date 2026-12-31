@@ -1,5 +1,7 @@
 # HealthBridge
 
+**Version 4.5.3** · Android 10 or later · 71 MCP tools
+
 **Ask ChatGPT or Claude about your Samsung Health records.**
 Check your sleep and workouts, or preview a meal before you save it to Health Connect.
 
@@ -34,10 +36,10 @@ Select a meal to see its nutrients.
 
 </details>
 
-**This project supplies source code for developers.**
-It does not supply a shared gateway, a Samsung library, or an Android installation file.
+**Build the Samsung Health app from source.**
+[Get the source](#get-the-source) and [build the APK](#build-the-app) with your copy of the Samsung Health Data SDK.
 Use [Samsung developer mode](https://developer.samsung.com/health/data/guide/developer-mode.html) only to test your build.
-For distribution, follow the [Samsung approval process](https://developer.samsung.com/health/data/process.html).
+Before public distribution, [register the package and signing certificate with Samsung](https://developer.samsung.com/health/data/guide/app-verification.html).
 
 ## Select a connection
 
