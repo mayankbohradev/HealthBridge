@@ -7,7 +7,7 @@ import {card,describe} from '../src/cards.mjs';
 test('Forecasts and prediction history use the new read-only widget',()=>{
   const forecast=describe({name:'get_bedtime_forecast'});
   const history=describe({name:'get_prediction_accuracy'});
-  assert.equal(card.uri,'ui://healthbridge/one-ui-summary-7.html');
+  assert.equal(card.uri,'ui://healthbridge/one-ui-summary-8.html');
   for(const descriptor of [forecast,history]){
     assert.equal(descriptor.annotations.readOnlyHint,true);
     assert.deepEqual(descriptor.securitySchemes[0].scopes,['health:read']);

@@ -52,7 +52,7 @@ internal fun BedtimeSettingsPanel(app: BridgeApp, forecast: @Composable () -> Un
             }, modifier = Modifier.semantics { contentDescription = "Daily bedtime forecasts" })
         }
         Text("Use your sleep history, next alarm and screen activity to estimate bedtime. " +
-            "Only activity totals and timing feed the estimate. Switch off to stop new forecasts.",
+            "Daily forecasts also enable automatic caffeine timing comparisons. Switch off to pause both.",
             color = slate, fontSize = 14.sp, lineHeight = 20.sp)
         if (enabled) {
             HorizontalDivider(Modifier.padding(vertical = 12.dp), color = mist)

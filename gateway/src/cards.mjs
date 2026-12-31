@@ -1,6 +1,6 @@
 import {html} from './widget.mjs';
 
-const uri='ui://healthbridge/one-ui-summary-7.html';
+const uri='ui://healthbridge/one-ui-summary-8.html';
 export const card={uri,name:'HealthBridge dashboard',mimeType:'text/html;profile=mcp-app',
   description:'Explore health trends, bedtime forecasts, caffeine estimates, meal details, sleep and workouts. Charts use the phone’s local calendar.'};
 export function readCard(){
@@ -18,7 +18,12 @@ const intake={source:string,totals:object(macros),entryCount:number,daysLogged:n
 const diary={...intake,rows:array({date:string,meals:number,incomplete:obj,...macros}),meals:array({...meal,time:string,loggedByHealthBridge:bool,recordId:string})};
 const receipt={entry:obj,saved:bool,savedTo:string,unchanged:bool};
 const audit={asOf:string,zone:string,settings:obj,sources:obj,snapshotHash:string,settingsRevision:string,algorithmVersion:string,nights:array({date:string,minutes:number})};
-const report={...audit,reportId:string,observedNights:number,averageMinutes:number,shortfallMinutes:number,remainingMg:number,lowMg:number,highMg:number,bedtimeMg:number,bedtimeLowMg:number,bedtimeHighMg:number,events48h:number,estimatedEvents:number,cutoff:text,caffeineWindow:obj,recovery:string,hrvBaseline:obj,restingBaseline:obj,skinBaseline:obj,zoneLoad:number,rpeLoad:number};
+const cutoffItem=object({bedtime:text,bedtimeAt:text,cutoff:text,cutoffAt:text,status:string});
+const comparison={cutoffs:object({goal:cutoffItem,forecast:cutoffItem,personalized:cutoffItem}),
+  learning:object({status:string,pairedNights:number,estimatedNights:number,lateNights:number,requiredNights:number,
+    adjustmentMinutes:number,previewMinutes:number,pattern:text,updatedAt:text,note:text}),
+  noWindow:bool,carryAtBedtimeMg:number,carryLowMg:number,carryHighMg:number,intakeStatus:string,forecastAsOf:text};
+const report={...audit,reportId:string,observedNights:number,averageMinutes:number,shortfallMinutes:number,remainingMg:number,lowMg:number,highMg:number,bedtimeMg:number,bedtimeLowMg:number,bedtimeHighMg:number,events48h:number,estimatedEvents:number,cutoff:text,caffeineWindow:object(comparison),recovery:string,hrvBaseline:obj,restingBaseline:obj,skinBaseline:obj,zoneLoad:number,rpeLoad:number};
 const estimate={asOf:string,algorithmVersion:string,status:string,note:text,nutritionSource:text,sleepSource:text,sources:obj};
 const envelope={...estimate,bedtime:text,bedtimeAt:text,halfLifeHours:number,fastHalfLifeHours:number,slowHalfLifeHours:number,events48h:number,estimatedEvents:number,estimatedTimes:number,conflictDays:number};
 const residual={...envelope,remainingMg:number,lowMg:number,highMg:number,bedtimeMg:number,bedtimeLowMg:number,bedtimeHighMg:number};
@@ -31,7 +36,7 @@ const prospective=object({recorded:number,scored:number,pending:number,excluded:
 const classifiedBacktest=object({status:string,evaluatedNights:number,excludedNights:number,thresholdMinutes:number,
   candidates:object({legacy:object(score),blend:object(score),wake:object(score)})});
 const specific={
-  get_caffeine_window:{...envelope,windowStart:text,windowStartAt:text,cutoff:text,cutoffAt:text,baselineCutoff:text,doseMg:number,leadHours:number,usualBedtime:text,goalBedtime:text,nightsUsed:number},
+  get_caffeine_window:{...envelope,...comparison,windowStart:text,windowStartAt:text,cutoff:text,cutoffAt:text,baselineCutoff:text,doseMg:number,leadHours:number,usualBedtime:text,goalBedtime:text,nightsUsed:number},
   get_caffeine_remaining:residual,
   simulate_caffeine_intake:{...envelope,doseMg:number,time:text,beforeMg:number,addedMg:number,addedLowMg:number,addedHighMg:number,afterMg:number,saved:bool},
   get_caffeine_timeline:{...residual,rows:array({time:string,mg:number,lowMg:number,highMg:number,projected:bool})},

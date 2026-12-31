@@ -48,7 +48,7 @@ test('authenticated MCP, REST, Google-style discovery, reconnect and OAuth PKCE'
   const list=await (await rpc('resources/list')).json();
   const tpl=list.result.resources[0];
   assert.equal(tpl.mimeType,'text/html;profile=mcp-app');
-  assert.equal(tpl.uri,'ui://healthbridge/one-ui-summary-7.html');
+  assert.equal(tpl.uri,'ui://healthbridge/one-ui-summary-8.html');
   const read=await (await rpc('resources/read',{uri:tpl.uri})).json();
   assert.match(read.result.contents[0].text,/ui\/notifications\/tool-result/);
   const script=read.result.contents[0].text.split('<script>')[1].split('</script>')[0];
@@ -72,7 +72,7 @@ test('authenticated MCP, REST, Google-style discovery, reconnect and OAuth PKCE'
   assert.equal(meta.outputSchema.type,'object');
   assert.equal(meta.annotations.readOnlyHint,true);
   const started=await (await rpc('initialize',{protocolVersion:'2025-11-25'})).json();
-  assert.equal(started.result.serverInfo.version,'4.4');
+  assert.equal(started.result.serverInfo.version,'4.5');
   assert.match(started.result.instructions,/Health Connect only/);
   assert.equal((await (await rpc('tools/list')).json()).result.tools.length,6);
   assert.equal((await call('get_daily_summary')).status,200);

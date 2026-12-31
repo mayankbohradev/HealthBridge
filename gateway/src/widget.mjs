@@ -734,7 +734,7 @@ const script=String.raw`(function view(){
     if(!d.reportId){note(el,'No verified report received. Request a wellness report to start.');return}
     const s=d.settings||{};
     const timing=d.caffeineWindow||{},cutoff=d.cutoff??timing.cutoff;
-    const cutoffLabel=timing.status==='closed'?'Cutoff · closed':'Caffeine cutoff';
+    const cutoffLabel=timing.cutoffs?'Personalized cutoff':timing.status==='closed'?'Cutoff · closed':'Caffeine cutoff';
     const range=mgRange(d.lowMg,d.highMg);
     const saved=d.tool==='get_wellness_report';
     hero(el,saved?'Saved report · sleep':'Recorded sleep',duration(d.todayMinutes),d.priority);
@@ -748,7 +748,11 @@ const script=String.raw`(function view(){
         add(sleep,'p','Shortfall counts recorded nights only. Extra sleep does not offset missed minutes.','foot');
       }else if(k==='timing'){
         heading(body,'Caffeine estimates');
-        facts(body,[['Suggested cutoff',timing.cutoffAt?stamp(timing.cutoffAt):cutoff],['Timing status',timing.status?label(timing.status):null],
+        if(timing.cutoffs){
+          cutoffComparison(body,timing);
+          if(timing.note)note(body,timing.note);
+        }
+        facts(body,[...(timing.cutoffs?[]:[['Suggested cutoff',timing.cutoffAt?stamp(timing.cutoffAt):cutoff]]),['Timing status',timing.status?label(timing.status):null],
           ['Usual bedtime',timing.usualBedtime],['Reference dose',timing.doseMg,'mg'],['Recorded doses · 48 h',d.events48h],
           ['Estimated doses',d.estimatedEvents],['Estimated times',timing.estimatedTimes],['Remaining range',range],
           ['At next bedtime',d.bedtimeMg,'mg'],['Bedtime range',mgRange(d.bedtimeLowMg,d.bedtimeHighMg)],['Half-life',s.halfLifeHours,'h']]);
@@ -1115,7 +1119,7 @@ const script=String.raw`(function view(){
       if(method==='ui/notifications/host-context-changed')hostAppearance(params);
       if(method==='ui/notifications/tool-result')receive(params);
     });
-    notify('ui/initialize',{appInfo:{name:'HealthBridge',version:'4.4.0'},appCapabilities:{},protocolVersion:'2026-01-26'},1);
+    notify('ui/initialize',{appInfo:{name:'HealthBridge',version:'4.5.0'},appCapabilities:{},protocolVersion:'2026-01-26'},1);
   }
   function fromHost(value){
     if(!value)return;

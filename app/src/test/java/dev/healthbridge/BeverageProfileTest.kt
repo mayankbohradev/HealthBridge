@@ -46,6 +46,7 @@ class BeverageProfileTest {
         val (logs,receipt)=applyEntry(empty,q)
         assertEquals("true",receipt.str("provisional"))
         assertEquals(listOf("2026-03-12"),caffeineFreeDates(logs,q))
+        assertTrue(caffeineFreeDates(logs,q,includeProvisional=false).isEmpty())
         val tomorrow=q.copy(at=q.at.plusSeconds(86400))
         assertTrue(caffeineFreeDates(logs,tomorrow).isEmpty())
         assertEquals(1,caffeineFreeDates(applyEntry(logs,tomorrow).first,tomorrow).size)

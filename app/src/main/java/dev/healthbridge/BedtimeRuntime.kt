@@ -85,6 +85,7 @@ internal class BedtimeCoordinator(private val app: BridgeApp) {
             var retry = false
             try {
                 retry = withTimeoutOrNull(60_000L) { lock.withLock { record() } } != true
+                withTimeoutOrNull(45_000L) { app.refreshCaffeineLearning(ZonedDateTime.now()) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

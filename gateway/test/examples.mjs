@@ -135,7 +135,12 @@ const byName={
    personalizedBedtime:'00:05',personalizedAt:'2026-10-19T00:05:00+05:30',personalizedModel:'context',
    personalizedFactors:['Later wake-up than usual.'],signalsUsed:['Wake time','Recent bedtimes'],recorded:true,prospective,
    note:'This estimate reflects recent sleep. The preview is evaluated separately.'},
- get_caffeine_window:{...envelope,cutoff:'14:00',cutoffAt:date+'T14:00:00+05:30',baselineCutoff:'14:00',usualBedtime:'23:12',doseMg:100,leadHours:9,windowStart:null,nightsUsed:12,note:'The earlier of your goal and usual bedtime applies. This is a planning estimate.'},
+ get_caffeine_window:{...envelope,cutoffs:{
+    goal:{cutoff:'14:00',bedtime:'23:00',cutoffAt:date+'T14:00:00+05:30'},
+    forecast:{cutoff:'15:10',bedtime:'00:10',cutoffAt:date+'T15:10:00+05:30'},
+    personalized:{cutoff:'13:30',bedtime:'23:00',cutoffAt:date+'T13:30:00+05:30'}},
+    learning:{status:'active',pairedNights:28,requiredNights:28,adjustmentMinutes:30,lateNights:11,estimatedNights:6,pattern:'later_sleep'},
+    intakeStatus:'unknown',events48h:0,estimatedEvents:0,cutoff:'13:30',cutoffAt:date+'T13:30:00+05:30',baselineCutoff:'14:00',usualBedtime:'23:12',doseMg:100,leadHours:9.5,windowStart:null,nightsUsed:12,note:'The earlier of your goal and usual bedtime applies. This is a planning estimate.'},
  get_caffeine_remaining:{...envelope,remainingMg:50,lowMg:25.2,highMg:77.8,bedtimeMg:12.5,bedtimeLowMg:2.5,bedtimeHighMg:32.7,note:'Estimated from logged doses. Ranges vary the dose and half-life.'},
  simulate_caffeine_intake:{...envelope,status:'simulated',time:caffeine.asOf,doseMg:80,beforeMg:12.5,addedMg:20,addedLowMg:7.94,addedHighMg:33.64,afterMg:32.5,saved:false,note:'The estimate includes one extra dose. Nothing was logged.'},
  get_caffeine_timeline:{...envelope,bedtimeMg:12.5,rows:Array.from({length:16},(_,i)=>({time:new Date(Date.parse(time)+3600000*i).toISOString(),projected:i>5,mg:+(100*2**(-i/5)).toFixed(1),lowMg:+(80*2**(-i/3)).toFixed(1),highMg:+(120*2**(-i/8)).toFixed(1)})),note:'Estimates after the report time assume no further doses.'},

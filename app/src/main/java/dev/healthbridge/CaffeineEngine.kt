@@ -4,7 +4,7 @@ import java.time.*
 import kotlin.math.*
 import kotlinx.serialization.json.*
 
-private const val CAFFEINE_VERSION = "caffeine-1.0.0"
+private const val CAFFEINE_VERSION = "caffeine-2.0.0"
 private val horizon = Duration.ofHours(48)
 private fun String?.instant() = this?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
 private fun String?.clockTime() = this?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
@@ -23,6 +23,7 @@ internal class CaffeineContext(snapshot:JsonObject, val args:JsonObject) {
     val zone:ZoneId = ZoneId.of(snapshot.str("zone"))
     val at:Instant = Instant.parse(snapshot.str("asOf"))
     val day:LocalDate = at.atZone(zone).toLocalDate()
+    val cutoffContext = snapshot["cutoffContext"] as? JsonObject
     val sources = snapshot["sources"] as? JsonObject ?: buildJsonObject {}
     private val settings = snapshot["settings"] as? JsonObject
     val goal = (args.str("bedtime") ?: settings?.str("bedtime")).clockTime()
@@ -96,9 +97,9 @@ internal fun caffeineInsights(tool:String, snapshot:JsonObject, args:JsonObject)
 }
 
 // A scenario envelope, not a statistical interval. Assumes instantaneous absorption.
-private data class Residual(val mg:Double, val low:Double, val high:Double)
+internal data class Residual(val mg:Double, val low:Double, val high:Double)
 
-private fun CaffeineContext.residual(whenAt:Instant, scenario:CaffeineDose? = null):Residual? {
+internal fun CaffeineContext.residual(whenAt:Instant, scenario:CaffeineDose? = null):Residual? {
     val from = whenAt.minus(horizon)
     val relevant = if (scenario == null) doses.filter { it.time in from..whenAt } else listOf(scenario)
     if (relevant.isEmpty()) {
@@ -119,7 +120,7 @@ private fun CaffeineContext.residual(whenAt:Instant, scenario:CaffeineDose? = nu
         sum(maxOf(8.0, halfLife)) { it.high })
 }
 
-private fun JsonObjectBuilder.envelope(c:CaffeineContext, bed:ZonedDateTime?) {
+internal fun JsonObjectBuilder.envelope(c:CaffeineContext, bed:ZonedDateTime?) {
     put("halfLifeHours", c.halfLife)
     put("fastHalfLifeHours", minOf(3.0, c.halfLife))
     put("slowHalfLifeHours", maxOf(8.0, c.halfLife))
@@ -184,34 +185,4 @@ private fun JsonObjectBuilder.simulate(c:CaffeineContext) {
         before == null -> "The result covers the simulated dose only. Previous intake is unknown. Nothing was logged."
         else -> "The estimate includes logged doses and one extra dose at the next planned bedtime after intake. Nothing was logged."
     })
-}
-
-private fun JsonObjectBuilder.window(c:CaffeineContext) {
-    val bed = c.planningBed()
-    val dose = c.args.num("mg") ?: 100.0
-    // Engineering heuristic. Preserve the configured lead for smaller doses. Larger ones
-    // get enough extra time to match the modeled residual of the 100 mg reference.
-    val additional = c.halfLife * StrictMath.log(maxOf(1.0, dose/100.0)) / StrictMath.log(2.0)
-    val leadMinutes = ceil(60 * (c.cutoffHours + additional)).toLong()
-    val cutoff = bed?.minusMinutes(leadMinutes)
-    val open = c.start?.let { if (bed != null && c.wake!! >= bed) it.minusDays(1) else it }
-    envelope(c, bed)
-    put("windowStart", open?.clock())
-    put("windowStartAt", open?.toOffsetDateTime()?.toString())
-    put("cutoff", cutoff?.clock())
-    put("cutoffAt", cutoff?.toOffsetDateTime()?.toString())
-    put("baselineCutoff", c.goal?.minusMinutes((60*c.cutoffHours).toLong())?.hhmm())
-    put("goalBedtime", c.goal?.hhmm())
-    put("doseMg", dose)
-    put("leadHours", round2(leadMinutes/60.0))
-    put("usualBedtime", c.usual?.hhmm())
-    put("nightsUsed", c.recent.size)
-    put("status", when {
-        cutoff == null -> "insufficient"
-        cutoff.toInstant() <= c.at || (open != null && open >= cutoff) -> "closed"
-        open != null && open.toInstant() > c.at -> "before_window"
-        else -> "estimated"
-    })
-    put("note", if (bed == null) "Set a bedtime or record at least 10 nights in 14 days."
-        else "Single-dose planning estimate. The earlier of your goal and usual bedtime applies. Each doubling above 100 mg adds one half-life. This cannot establish a safe dose or predict sleep quality.")
 }

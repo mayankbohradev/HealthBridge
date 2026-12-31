@@ -74,8 +74,14 @@ internal suspend fun BridgeApp.snapshot(q:Command.Wellness,logs:JsonObject):Json
         if(!timingOnly)put("caffeineFreeDates",JsonArray(caffeineFreeDates(logs,q).map(::JsonPrimitive)))
         put("sources",JsonObject(sources))
     }
-    if(data.toString().length>360000)throw BridgeFailure("SNAPSHOT_LIMIT","Too many records in this snapshot. Use individual paged tools.")
-    return data
+    val result = if (q.tool in setOf("get_caffeine_window","compute_wellness_report","get_wellness_snapshot","get_caffeine_data_quality")) {
+        val context = wellnessStore.cutoffContext(q.at.atZone(q.zone), CaffeineContext(data,q.args).wake,
+            bedtimeEnabled(this), data.getValue("sources").jsonObject.str("sleep") == "available",
+            data.getValue("sources").jsonObject.str("nutrition") in setOf("available","no records"))
+        JsonObject(data + ("cutoffContext" to context))
+    } else data
+    if(result.toString().length>360000)throw BridgeFailure("SNAPSHOT_LIMIT","Too many records in this snapshot. Use individual paged tools.")
+    return result
 }
 
 // Check current grants before serving a previous report derived from phone data.
@@ -85,6 +91,9 @@ private suspend fun BridgeApp.requireReportAccess(snapshot:JsonObject) {
     val health=connect.status()
     val grants=mapOf("sleep" to "sleep","exercise" to "exercise","bpm" to "heart_rate",
         "skinC" to "skin_temperature","spo2" to "blood_oxygen","bedtime" to "sleep_goal","wakeTime" to "sleep_goal")
+    val learning=snapshot["cutoffContext"]?.jsonObject?.get("learning")?.jsonObject
+    if ((learning?.num("pairedNights") ?: 0.0) > 0 && health.str("readNutrition") != "true")
+        throw BridgeFailure("REPORT_PERMISSION","Review nutrition access before opening this report.")
     for ((source,state) in sources) {
         if(state.jsonPrimitive.content !in setOf("available","outside sleep","sleep goal"))continue
         val flag=grants[source]?.let{samsungGrants?.str(it)} ?: health.str(if(source=="nutrition")"readNutrition" else source)

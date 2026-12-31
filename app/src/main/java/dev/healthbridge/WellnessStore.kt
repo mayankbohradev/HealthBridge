@@ -44,10 +44,10 @@ internal class WellnessStore(context:Context) {
         // Reports cannot consume the space reserved for confirmed observations.
         if(id=="logs") {
             if(bytes.size>4_000_000)throw BridgeFailure("STORAGE_LIMIT","Log storage is full. No entry saved.")
-        } else if (id == forecastKey || id == "bed-plan") {
+        } else if (id == forecastKey || id == learningKey || id == "bed-plan") {
             if (bytes.size > 4_000_000) throw BridgeFailure("STORAGE_LIMIT","Forecast storage is full.")
         } else {
-            val reserved=listOf("logs",forecastKey,"bed-plan").map{file(it).baseFile}
+            val reserved=listOf("logs",forecastKey,learningKey,"bed-plan").map{file(it).baseFile}
             val used=(folder.listFiles()?:error("Storage unavailable")).filter{it !in reserved}.sumOf{it.length()}
             if(used-file.baseFile.length()+bytes.size>60_000_000)
                 throw BridgeFailure("STORAGE_LIMIT","Report storage is full. You can still request a snapshot.")
@@ -66,7 +66,7 @@ internal class WellnessStore(context:Context) {
         if(get(id)==null)put(id,buildJsonObject{put("snapshot",snapshot);put("report",report)},authorize)
     }
     @Synchronized fun saveForecastData(id:String,data:JsonObject) {
-        require(id == forecastKey || id == "bed-plan")
+        require(id == forecastKey || id == learningKey || id == "bed-plan")
         put(id,data){}
     }
     fun logs()=get("logs") ?: JsonObject(emptyMap())
@@ -103,10 +103,10 @@ internal fun observation(logs:JsonObject,id:String,at:Instant):JsonObject? =
 internal fun beverageProfiles(logs:JsonObject):List<JsonObject> =
     logs.keys.filter{it.startsWith("beverage/")}.sorted().mapNotNull{observation(logs,it,Instant.MAX)}
 
-internal fun caffeineFreeDates(logs:JsonObject,q:Command.Wellness):List<String> =
+internal fun caffeineFreeDates(logs:JsonObject,q:Command.Wellness,includeProvisional:Boolean=true):List<String> =
     logs.keys.filter{it.startsWith("free/")}.mapNotNull{observation(logs,it,q.at)}
         .filter{it.str("caffeineFree")=="true" &&
-            (it.str("provisional")!="true" || it.str("date")==q.at.atZone(q.zone).toLocalDate().toString())}
+            (it.str("provisional")!="true" || includeProvisional && it.str("date")==q.at.atZone(q.zone).toLocalDate().toString())}
         .mapNotNull{it.str("date")}
         .filter{LocalDate.parse(it) in q.first.minusDays(1)..q.last}.sorted()
 

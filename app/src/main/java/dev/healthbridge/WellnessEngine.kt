@@ -4,7 +4,7 @@ import java.time.*
 import kotlinx.serialization.json.*
 import kotlin.math.*
 
-internal const val algorithm="healthbridge-1.1.0"
+internal const val algorithm="healthbridge-1.2.0"
 internal fun canonicalJson(v:JsonElement):JsonElement=when(v){
     is JsonObject -> JsonObject(v.toSortedMap().mapValues{ canonicalJson(it.value) })
     is JsonArray -> JsonArray(v.map(::canonicalJson))

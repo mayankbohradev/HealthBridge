@@ -488,7 +488,7 @@ For a mixture, supply the total caffeine or log each drink separately.
 | Check saved recipes | `get_beverage_profiles` |
 | Confirm a day without caffeine | `log_caffeine_free_day` |
 | Check for missing or conflicting records | `get_caffeine_data_quality` |
-| Estimate a cutoff for one serving | `get_caffeine_window` |
+| Compare three cutoffs for one more serving | `get_caffeine_window` |
 | Estimate the amount now and at bedtime | `get_caffeine_remaining` |
 | Examine estimated amounts over time | `get_caffeine_timeline` |
 | Test a dose without saving it | `simulate_caffeine_intake` |
@@ -514,7 +514,48 @@ The model assumes immediate absorption and a five-hour half-life by default.
 The range shows the effect of different assumptions.
 It does not give a probability or a safe dose.
 
-The sleep comparison needs seven nights in each group.
+#### Compare the three caffeine cutoffs
+
+1. Set your bedtime goal in Samsung Health or in the HealthBridge settings.
+2. Give HealthBridge read access to sleep and Health Connect nutrition.
+3. Set up daily bedtime forecasts. Keep the MCP server on.
+4. Log each drink once. Supply the time of intake. Use the label if you know the amount.
+5. Select **Check caffeine** on the phone for a 100 mg serving.
+6. For a different serving, ask your assistant to use `get_caffeine_window` with the amount in milligrams.
+7. Read the **Personalized cutoff** first. Check the date if the cutoff is before midnight.
+
+| Cutoff | How the phone calculates it |
+| --- | --- |
+| Goal | Use the bedtime goal and the amount in the proposed serving. |
+| Forecast | Use the latest saved forecast for this evening. A dash means no forecast is available. |
+| Personalized | Use the earliest available goal, usual bedtime or forecast. Include earlier drinks and any learned adjustment. |
+
+The default serving is 100 mg. The personalized cutoff can equal the goal cutoff.
+A later forecast cannot extend the goal cutoff.
+If earlier drinks use all the reference amount, the card shows no additional window.
+If intake is unknown, the estimate uses timing and any learned adjustment.
+A fresh wellness report includes all three times under `caffeineWindow.cutoffs`.
+The field `cutoff` gives the personalized time. A saved report keeps its original result.
+
+#### Automatic learning
+
+The phone checks for new sleep results from 14:00 local time. You do not need to open a chat.
+It pairs the saved forecast with recorded sleep and intake between waking and sleep.
+It compares earlier intake or confirmed caffeine-free days with later intake.
+The later group starts nine hours before the original sleep estimate from recent history.
+An estimated amount can count. An estimated time, a conflicting record or an unknown day cannot count.
+
+A preview needs seven paired nights, with at least three in each group.
+The phone uses the latest 28 paired nights in 90 days.
+Each block of 14 needs at least four nights in each group.
+Both blocks must show later sleep onset or both must show shorter sleep by at least 15 minutes.
+The smaller difference sets the adjustment in 15-minute steps, up to 90 minutes earlier.
+If the pattern stops, the phone removes the adjustment.
+The phone stores the comparison data in its encrypted local store.
+Turn off **Daily bedtime forecasts** to stop learning and use timing without this adjustment.
+The model cannot measure your caffeine half-life or show cause and effect.
+
+The separate sleep comparison in `get_caffeine_sleep_analysis` needs seven nights in each group.
 It cannot show that caffeine caused a change in sleep.
 The accuracy test uses up to 90 wake dates.
 It compares each prediction with the recorded bedtime within 30 minutes.
@@ -559,7 +600,7 @@ To revoke usage access, select **Usage access** and turn off HealthBridge in And
 
 Historical tests use earlier sleep records. The comparison uses the same eligible nights for each method.
 The original 14-day test has a separate set of nights.
-Accuracy targets are goals. A later forecast does not move the caffeine cutoff.
+Accuracy targets are goals. A later forecast cannot extend the personalized cutoff past the goal cutoff.
 
 #### Compare the evening forecast with the next sleep
 

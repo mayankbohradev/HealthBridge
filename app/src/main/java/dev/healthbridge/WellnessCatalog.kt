@@ -66,7 +66,7 @@ internal val caffeineInsightNames=setOf(
     "get_prediction_accuracy"
 )
 internal val wellnessTools=listOf(
-    wellnessDef("get_caffeine_window","Estimate a timing window for a hypothetical drink against a sleep goal or recent schedule. Label assumptions. Never prescribe a safe dose.","$exposureKeys mg morning_delay_minutes"),
+    wellnessDef("get_caffeine_window","Show goal, forecast and personalized caffeine cutoffs for one additional serving (mg, default 100). Use the personalized result for planning. Show learning status, uncertainty and any closed window. Never prescribe a safe dose.","$exposureKeys mg morning_delay_minutes"),
     wellnessDef("get_caffeine_remaining","Estimate caffeine remaining now and at bedtime for recorded doses over 48 hours. Return uncertainty and coverage. Missing intake is unknown.",exposureKeys),
     wellnessDef("simulate_caffeine_intake","Compare a proposed dose in mg with the current bedtime projection. Optional time from as_of through 24 hours later. This never logs a drink.","$exposureKeys mg time","mg"),
     wellnessDef("get_caffeine_timeline","Show a time series of estimated remaining caffeine from logged drinks. Explain gaps and ranges.",exposureKeys),
@@ -83,7 +83,7 @@ internal val wellnessTools=listOf(
     wellnessDef("log_caffeine_event","Request phone approval for a confirmed dose on this device only. Same instant and dose deduplicate. Check get_caffeine_events first to avoid double logging.","time mg","time mg"),
     wellnessDef("get_nightly_vitals","Vitals during the longest completed sleep on each wake date. Samsung sleep HR, SpO2 and skin temperature plus available Health Connect RMSSD, resting HR and respiration. No imputation.","date days"),
     wellnessDef("get_wellness_snapshot","Normalized phone inputs for a deterministic report. Includes 29 wake dates, 48 hours of caffeine, check-ins, training and missing-source status. No report is saved.",reportKeys),
-    wellnessDef("compute_wellness_report","Calculate a repeatable wellness summary and cache an encrypted copy on the phone. Explain returned numbers unchanged, including gaps. Heuristics only. Never diagnose or advise a safe dose.",reportKeys),
+    wellnessDef("compute_wellness_report","Calculate a repeatable wellness summary with goal, forecast and personalized times in caffeineWindow.cutoffs. Cache an encrypted copy on the phone. Explain returned numbers unchanged, including gaps. Heuristics only. Never diagnose or advise a safe dose.",reportKeys),
     wellnessDef("get_wellness_report","Retrieve and verify a cached phone report by exact ID without fetching new sensor records. Compare its asOf and input hash before use.","report_id","report_id"),
     wellnessDef("log_daily_check_in","Ask for phone approval to save self-reported 1–5 ratings or daylight minutes locally for one date. Omitted fields stay unchanged. Supply at least one observation.","date fatigue soreness stress sleep_quality daylight_minutes","date"),
     wellnessDef("get_training_sessions","Samsung workout durations, sampled heart rate zone load and optional self-reported effort load. Use summary once across all pages. Check covered minutes. No completed sessions is distinct from a workout without usable pulse. Keep loads separate.","date days offset zone_bpm"),
@@ -115,7 +115,7 @@ internal fun wellnessCommand(def:Definition,args:JsonObject,now:ZonedDateTime):C
                 p.doubleOrNull?.let{it in spec.num("minimum")!!..spec.num("maximum")!!}==true){"Invalid $key."}
         }
     }
-    require(def.name=="save_beverage_profile" || args.num("mg")!=0.0){"Provide a positive confirmed dose."}
+    require(def.name in setOf("save_beverage_profile","get_caffeine_window") || args.num("mg")!=0.0){"Provide a positive confirmed dose."}
     if(def.name=="log_daily_check_in") require(args.size>1){"Include a rating or daylight minutes."}
     args.str("report_id")?.let{require(it.matches(Regex("[a-f0-9]{64}"))){"Invalid report ID."}}
     try {

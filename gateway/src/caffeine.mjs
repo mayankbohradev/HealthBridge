@@ -22,7 +22,53 @@ export const caffeineCards=String.raw`
       }
     }];
   }
+  function cutoffComparison(el,d){
+    const {goal,forecast,personalized:p={}}=d.cutoffs;
+    const learning=d.learning||{},free=d.status==='caffeine_free';
+    const panel=add(el,'div',null,'bed-panel cutoff-panel');
+    const header=add(panel,'div',null,'split');
+    const title=add(header,'b');icon(title,'cup');add(title,'span','Personalized cutoff');
+    if(finite(d.doseMg))add(header,'span',mg(d.doseMg),'bed-badge');
+    const center=add(panel,'div',null,'bed-time');
+    if(p.cutoff){
+      add(center,'strong',p.cutoff);
+      add(center,'small',[p.cutoffAt?day(p.cutoffAt):null,p.bedtime?'Bedtime '+p.bedtime:null,
+        d.status==='closed'?'Window closed':d.status==='before_window'?'Before window':null].filter(Boolean).join(' · '));
+    }else add(center,'b',free?'Caffeine-free serving':d.noWindow?'No additional serving fits':'Waiting for bedtime');
+    if(!free){
+      const pair=add(panel,'div',null,'cutoff-pair');
+      for(const [name,r] of [['Goal cutoff',goal],['Forecast cutoff',forecast]]){
+        const item=add(pair,'div');
+        add(item,'small',name);
+        add(item,'b',r?.cutoff||'—');
+        add(item,'small',r?.bedtime?'Bedtime '+r.bedtime:'Unavailable');
+        if(r?.cutoffAt&&(!p.cutoffAt||day(r.cutoffAt)!==day(p.cutoffAt)))add(item,'small',day(r.cutoffAt));
+      }
+    }
+    const state=learning.status||'unavailable';
+    const explain={active:'Earlier by '+fmt(learning.adjustmentMinutes)+' min',preview:'Preview only',collecting:'Collecting',
+      needs_variation:'Needs more variation',no_consistent_pattern:'No repeat pattern',disabled:'Off',stale:'Update pending',unavailable:'Unavailable'};
+    const progress=add(el,'div',null,'cutoff-progress');
+    const row=add(progress,'div',null,'split');
+    add(row,'b','Sleep learning');add(row,'small',explain[state]||label(state));
+    if(finite(learning.pairedNights)&&learning.requiredNights>0){
+      const meter=add(progress,'progress');
+      meter.max=learning.requiredNights;meter.value=learning.pairedNights;
+      meter.setAttribute('aria-label','Paired nights');
+      add(progress,'small',learning.pairedNights+' of '+learning.requiredNights+' paired nights');
+    }
+    if(d.intakeStatus==='unknown'||d.intakeStatus==='partial')note(el,d.intakeStatus==='partial'?'Intake records incomplete':'Previous intake unknown','notice');
+    const info=fold(el,'How the cutoff works',finite(d.leadHours)?fmt(d.leadHours)+' h':null);
+    note(info,'The earliest available bedtime sets the limit. A later forecast cannot extend it. Earlier drinks can move it forward.');
+    facts(info,[['Usual bedtime',d.usualBedtime],['Forecast issued',d.forecastAsOf?stamp(d.forecastAsOf):null],
+      ['Earlier intake at bedtime',d.carryAtBedtimeMg,'mg'],['Estimated range',mgRange(d.carryLowMg,d.carryHighMg)],
+      ['Intake',d.intakeStatus?label(d.intakeStatus):null],['Later intake nights',learning.lateNights],
+      ['Nights with estimates',learning.estimatedNights],['Pattern',learning.pattern?label(learning.pattern):null],
+      ['Last update',learning.updatedAt?stamp(learning.updatedAt):null]]);
+    note(info,'Learning needs a mix of earlier and later intake. The same pattern must appear in two groups of 14 nights. Other factors can affect sleep.');
+  }
   function windowView(el,d){
+    if(d.cutoffs)return cutoffComparison(el,d);
     const start=minutes(d.cutoff),end=minutes(d.bedtime);
     if(!finite(start)||!finite(end))return note(el,'Cutoff unavailable. A bedtime is needed.','notice');
     if(d.status==='closed')note(el,'The suggested window is closed.','notice');

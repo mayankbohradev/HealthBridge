@@ -68,7 +68,10 @@ class WellnessTest {
         val s=snapshot("""{"events":[{"time":"2026-04-05T03:30:00Z","mg":100}]}""")
         val r=wellnessReport(s)
         assertEquals(50.0,r.num("remainingMg")!!,0.001)
-        assertEquals("14:00",r.str("cutoff"))
+        val times = r.getValue("caffeineWindow").jsonObject.getValue("cutoffs").jsonObject
+        assertEquals("14:00",times.getValue("goal").jsonObject.str("cutoff"))
+        // A second 100 mg dose would share the residual budget with the earlier one.
+        assertEquals("09:00",r.str("cutoff"))
         assertEquals("22:00",r.str("opportunityBedtime"))
         assertEquals("13:00",r.str("opportunityCutoff"))
         assertEquals(390,r.num("goalWindowMinutes")!!.toInt())

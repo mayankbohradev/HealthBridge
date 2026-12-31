@@ -166,6 +166,16 @@ svg[role=img]{display:block;width:100%;max-height:225px;background:var(--soft);m
 .coffee-clock .glyph{width:16px;height:16px;color:var(--teal)}
 .coffee-clock .legend div+div .glyph{color:var(--blue)}
 .coffee-clock .center b{color:var(--teal)}
+.cutoff-panel .split b{display:flex;gap:6px;align-items:center}
+.cutoff-panel .glyph{color:var(--teal);width:20px;height:20px;flex-shrink:0}
+.cutoff-panel .bed-time{text-align:center}
+.cutoff-pair{display:grid;grid-template-columns:1fr 1fr;border-radius:18px;background:var(--bg);padding:14px 0}
+.cutoff-pair>div{display:grid;gap:3px;text-align:center;padding:0 4px}
+.cutoff-pair>div+div{border-left:1px solid var(--line)}
+.cutoff-pair b{font-size:1.4rem;letter-spacing:-.035em}
+.cutoff-progress{padding:6px 4px 14px;font-size:.9rem}
+.cutoff-progress progress{display:block;width:100%;height:7px;margin:8px 0;accent-color:var(--teal)}
+.cutoff-progress .split small{text-align:right}
 .bed-panel,.scores,.forecast-counts{padding:16px;border-radius:var(--radius);background:var(--soft);margin-bottom:10px}
 .bed-panel{background:linear-gradient(160deg,var(--tint),var(--soft) 72%);padding:18px}
 .bed-panel>.split:first-child{font-size:.88rem;line-height:1.3}

@@ -135,7 +135,21 @@ try{
   await target.locator('summary').filter({hasText:'Timing'}).click();
   assert.match(await target.locator('main').innerText(),/Estimated doses\s+1/);
   assert.match(await target.locator('main').innerText(),/Remaining range\s+25[.,]2–77[.,]8 mg/);
-  const window=await show({...examples.get_caffeine_window,status:'closed'});
+  const sample=examples.get_caffeine_window;
+  const current=await show(sample);
+  for(const term of ['13:30','14:00','15:10','Earlier by 30 min','28 of 28 paired nights','Previous intake unknown'])
+    assert.ok(current.text.includes(term),term);
+  const paused=await show({...sample,cutoffs:{...sample.cutoffs,forecast:{}},learning:{status:'preview',requiredNights:28,pairedNights:7}});
+  assert.match(paused.text,/Unavailable/);
+  assert.match(paused.text,/Preview only/);
+  assert.doesNotMatch(paused.text,/15:10/);
+  const blocked=await show({...sample,status:'closed',noWindow:true,cutoff:null,cutoffs:{...sample.cutoffs,personalized:{}}});
+  assert.match(blocked.text,/No additional serving fits/);
+  assert.doesNotMatch(blocked.text,/13:30/);
+  await show({...report,caffeineWindow:sample,cutoff:sample.cutoff});
+  await target.locator('summary').filter({hasText:'Timing'}).click();
+  assert.match(await target.locator('main').innerText(),/Forecast cutoff/);
+  const window=await show({...sample,cutoffs:undefined,cutoff:'14:00',cutoffAt:'2026-10-18T14:00:00+05:30',status:'closed'});
   assert.match(window.text,/window is closed/);
   assert.match(window.text,/18 Oct · 14:00/);
   const unknown=await show({tool:'get_caffeine_remaining',status:'insufficient',remainingMg:null,events48h:0});
