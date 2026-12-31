@@ -1,0 +1,248 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "HealthBridge personal health reads",
+    "version": "2.0.0",
+    "description": "Queries the paired phone. Configure a dedicated read-only HealthBridge key in the connector’s secure bearer credential field. Use this only on the owner's request."
+  },
+  "servers": [
+    {
+      "url": "https://gateway.example.invalid"
+    }
+  ],
+  "security": [
+    {
+      "agentBearer": []
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "agentBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Dedicated HealthBridge read-only agent key"
+      }
+    }
+  },
+  "paths": {
+    "/v1/summary": {
+      "get": {
+        "operationId": "get_daily_summary",
+        "summary": "Daily activity, sleep, vitals and nutrition",
+        "parameters": [
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Phone-local date. Today or earlier. Defaults to today."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Values as reported by the phone. Some sections may have errors.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or revoked key"
+          },
+          "422": {
+            "description": "Invalid input or phone could not read data"
+          },
+          "503": {
+            "description": "Phone disconnected"
+          },
+          "default": {
+            "description": "Request failed"
+          }
+        }
+      }
+    },
+    "/v1/sleep": {
+      "get": {
+        "operationId": "get_sleep_analysis",
+        "summary": "Sleep sessions by wake date",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30,
+              "default": 7
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Values as reported by the phone. Some sections may have errors.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or revoked key"
+          },
+          "422": {
+            "description": "Invalid input or phone could not read data"
+          },
+          "503": {
+            "description": "Phone disconnected"
+          },
+          "default": {
+            "description": "Request failed"
+          }
+        }
+      }
+    },
+    "/v1/workouts": {
+      "get": {
+        "operationId": "get_workouts",
+        "summary": "Workout sessions",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90,
+              "default": 14
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Values as reported by the phone. Some sections may have errors.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or revoked key"
+          },
+          "422": {
+            "description": "Invalid input or phone could not read data"
+          },
+          "503": {
+            "description": "Phone disconnected"
+          },
+          "default": {
+            "description": "Request failed"
+          }
+        }
+      }
+    },
+    "/v1/body": {
+      "get": {
+        "operationId": "get_body_composition",
+        "summary": "Most recent body composition measurements",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 5
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Values as reported by the phone. Some sections may have errors.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or revoked key"
+          },
+          "422": {
+            "description": "Invalid input or phone could not read data"
+          },
+          "503": {
+            "description": "Phone disconnected"
+          },
+          "default": {
+            "description": "Request failed"
+          }
+        }
+      }
+    },
+    "/v1/vitals": {
+      "get": {
+        "operationId": "get_vitals_snapshot",
+        "summary": "Recent vital sign measurements",
+        "parameters": [
+          {
+            "name": "hours",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 720,
+              "default": 24
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Values as reported by the phone. Some sections may have errors.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or revoked key"
+          },
+          "422": {
+            "description": "Invalid input or phone could not read data"
+          },
+          "503": {
+            "description": "Phone disconnected"
+          },
+          "default": {
+            "description": "Request failed"
+          }
+        }
+      }
+    }
+  }
+}

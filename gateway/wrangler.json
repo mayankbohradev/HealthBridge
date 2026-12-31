@@ -1,0 +1,17 @@
+{
+  "name": "healthbridge-local",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-06-01",
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "durable_objects": { "bindings": [{"name":"BRIDGE","class_name":"PhoneRelay"}] },
+  "migrations": [{"tag":"v1","new_sqlite_classes":["PhoneRelay"]}],
+  "kv_namespaces": [{"binding":"OAUTH_KV","id":"00000000000000000000000000000000"}],
+  "ratelimits": [
+    {"name":"AUTH_LIMIT","namespace_id":"27091","simple":{"limit":30,"period":60}},
+    {"name":"API_LIMIT","namespace_id":"27092","simple":{"limit":120,"period":60}}
+  ],
+  "vars": {"DEVICE_SHA256": "UNPAIRED", "ORIGIN":"http://127.0.0.1:8799"}
+}
