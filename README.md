@@ -1,12 +1,38 @@
 # HealthBridge
 
-HealthBridge connects an Android phone to an AI client through the Model Context Protocol (MCP).
-The phone reads Samsung Health records.
-It uses Health Connect for the meal diary.
+**Ask ChatGPT or Claude about your Samsung Health records.**
+Check your sleep and workouts, or preview a meal before you save it to Health Connect.
 
-The app has 53 read tools and 5 actions.
-Clients that support MCP Apps can show interactive cards.
+[Preview all 58 cards](#preview-the-cards) · [Install on Android](#prepare-the-phone) · [Connect ChatGPT](#chatgpt) · [Connect Claude](#claude)
+
+![Android access controls beside a seven-day sleep chart and a daily summary with activity and meal totals.](docs/images/overview.png)
+
+Your Android phone runs a Model Context Protocol (MCP) server.
+You control which clients can read records or save meals.
+HealthBridge has **53 read tools** and **5 actions**.
+
+Clients that support MCP Apps show interactive cards.
 Other clients get structured data.
+All screenshots use sample data.
+
+<details>
+<summary><strong>Heart rate</strong> · Show my heart rate for the last seven days.</summary>
+
+Select a day on the chart to see the lowest and highest heart rates for that day.
+
+![Android date options beside a chart with seven daily averages and the pulse range for one day.](docs/images/heart-rate.png)
+
+</details>
+
+<details>
+<summary><strong>Meal diary</strong> · What did I eat today? Include fiber and sodium.</summary>
+
+The meal diary uses Health Connect records only.
+Select a meal to see its nutrients.
+
+![The Android meal diary tool beside a card with two meals, 13 g of fiber, and 435 mg of sodium.](docs/images/meal-diary.png)
+
+</details>
 
 **This project supplies source code for developers.**
 It does not supply a shared gateway, a Samsung library, or an Android installation file.
