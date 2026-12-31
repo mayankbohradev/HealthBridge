@@ -147,7 +147,7 @@ class RemoteTest {
         assertNull(codes.consume(fingerprint(second)))
     }
     @Test fun remoteCancellationLeavesLocalAndOtherApprovalsAlone() = runBlocking {
-        val gate = DeleteGate()
+        val gate = DeleteGate { 0L }
         val local = async(start=CoroutineStart.UNDISPATCHED) { gate.confirm(null,"id-a") }
         gate.cancelRemote()
         gate.answer(gate.pending.value!!, true)
@@ -161,7 +161,7 @@ class RemoteTest {
     }
 
     @Test fun revocationBeforeApprovalRegistrationReleasesTheSlot() = runBlocking {
-        val gate = DeleteGate()
+        val gate = DeleteGate { 0L }
         try {
             gate.confirm("Claude","revoked") {
                 assertNotNull(gate.pending.value)
@@ -176,8 +176,38 @@ class RemoteTest {
         assertTrue(next.await())
     }
 
+    @Test fun pendingApprovalCannotBlockAnotherRequestAfterSuspend() = runBlocking {
+        var now = 20L
+        val gate = DeleteGate { now }
+        val first = async(start=CoroutineStart.UNDISPATCHED) { gate.confirm(null,"old") }
+        val obsolete = gate.pending.value!!
+        now += 32_000L
+        val second = async(start=CoroutineStart.UNDISPATCHED) { gate.confirm(null,"new") }
+        val current = gate.pending.value!!
+        assertEquals("new",current.recordId)
+        gate.answer(obsolete,true)
+        assertFalse(first.await())
+        assertFalse(second.isCompleted)
+        gate.answer(current,true)
+        assertTrue(second.await())
+    }
+
+    @Test fun suspendedTimeCountsTowardsApprovalLifetime() = runBlocking {
+        var now = 0L
+        val gate = DeleteGate { now }
+        val request = async(start=CoroutineStart.UNDISPATCHED) { gate.confirm(null,"meal") }
+        now += 32_000L
+        gate.answer(gate.pending.value!!,true)
+        assertFalse(request.await())
+        assertNull(gate.pending.value)
+        val valid = async(start=CoroutineStart.UNDISPATCHED) { gate.confirm("client","check-in") }
+        now += 31_999L
+        gate.answer(gate.pending.value!!,true)
+        assertTrue(valid.await())
+    }
+
     @Test fun deletionNeedsFreshApproval() = runBlocking {
-        val gate = DeleteGate()
+        val gate = DeleteGate { 0L }
         val first = async(start=CoroutineStart.UNDISPATCHED) { gate.confirm("Claude","id-a") }
         val question = gate.pending.value!!
         assertFalse(gate.confirm("Grok","id-b"))

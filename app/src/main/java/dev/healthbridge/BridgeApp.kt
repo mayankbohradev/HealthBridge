@@ -33,6 +33,7 @@ internal data class ServerState(val phase: Phase = Phase.Off, val error: String?
 class BridgeApp : Application() {
     internal val samsung by lazy { SamsungHealthManager(this) }
     internal val connect by lazy { HealthConnectNutritionManager(this) }
+    internal val workPower by lazy { WorkPower(this) }
     internal val bedtime by lazy { BedtimeCoordinator(this) }
     internal val wellnessStore by lazy { WellnessStore(this) }
     internal val requests = RequestLog()
@@ -103,7 +104,7 @@ class BridgeApp : Application() {
             }
             authorize()
         }
-        val result=perform(command, ::authorize)
+        val result = workPower.during(ActiveWork.Request) { perform(command, ::authorize) }
         if (command is Command.Window || command is Command.Wellness) authorize()
         return result
     }

@@ -87,7 +87,11 @@ internal class BedtimeCoordinator(private val app: BridgeApp) {
     // Diagnostic reads never write the journal. Keep them out of the scheduled writer's queue.
     private val diagnosticQueue = Mutex()
     private val alarm = Channel<Unit>(Channel.CONFLATED)
-    fun wake() { alarm.trySend(Unit) }
+    private val wakeLock = ForecastWake(app.workPower)
+    fun wake() {
+        wakeLock.start()
+        alarm.trySend(Unit)
+    }
 
     // Use the production read and model path, without settling or saving any prediction.
     suspend fun testForecast(stage: String, batch: Long, isLocked: () -> Boolean): ForecastCheck =
@@ -108,23 +112,47 @@ internal class BedtimeCoordinator(private val app: BridgeApp) {
     // Only the foreground service records forecasts. Reads never create a scored prediction.
     suspend fun run(): Unit = bedtimeSettingChanges.collectLatest {
         if (!bedtimeEnabled(app)) return@collectLatest
-        while (currentCoroutineContext().isActive && bedtimeEnabled(app)) {
-            var retry = false
-            try {
-                retry = withTimeoutOrNull(60_000L) { lock.withLock { record() } } != true
-                withTimeoutOrNull(45_000L) { app.refreshCaffeineLearning(ZonedDateTime.now()) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // A permission or sync failure must never take the MCP server offline.
-                retry = true
+        val fallback = ForecastFallback()
+        var armed: ZonedDateTime? = null
+        try {
+            while (currentCoroutineContext().isActive && bedtimeEnabled(app)) {
+                val started = ZonedDateTime.now()
+                // Replace a consumed alarm before a slow provider read can outlast
+                // the handoff lock. Leave an upcoming same-slot retry intact.
+                if (!ForecastAlarms.exact(app) && (armed == null || armed <= started || armed.zone != started.zone)) {
+                    armed = forecastSchedule(started).values.minOrNull()!!
+                    ForecastAlarms.fallback(app,armed)
+                }
+                var retry = false
+                var learningReady = false
+                try {
+                    retry = wakeLock.take().use {
+                        withTimeoutOrNull(60_000L) { lock.withLock { record() } } != true
+                    }
+                    learningReady = withTimeoutOrNull(45_000L) { app.refreshCaffeineLearning(ZonedDateTime.now()) } == true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // A permission or sync failure must never take the MCP server offline.
+                    retry = true
+                }
+                val now = ZonedDateTime.now()
+                // A slow read can straddle a forecast boundary. Handle the newly due
+                // stage before replacing its alarm, even if Android delayed delivery.
+                if (crossedForecastSlot(started,now)) continue
+                val due = forecastSchedule(now).values.minOrNull()!!
+                val exact = ForecastAlarms.exact(app)
+                val wait = forecastDelayMillis(Duration.between(now,due).toMillis(),exact,retry,learningReady)
+                val backup = fallback.next(now,due,exact,retry)
+                if (backup != armed) {
+                    ForecastAlarms.fallback(app,backup)
+                    armed = backup
+                }
+                withTimeoutOrNull(wait) { alarm.receive() }
             }
-            val now = ZonedDateTime.now()
-            val due = forecastSchedule(now).values.minOrNull()!!
-            val limit = if (retry) 300_000L else 900_000L
-            withTimeoutOrNull(Duration.between(now,due).toMillis().coerceIn(1_000L,limit)) {
-                alarm.receive()
-            }
+        } finally {
+            wakeLock.close()
+            if (armed != null) ForecastAlarms.fallback(app,null)
         }
     }
 
@@ -134,6 +162,12 @@ internal class BedtimeCoordinator(private val app: BridgeApp) {
         val stage = testStage ?: stageAt(now) ?: return true
         val before = rows()
         if (!test && before.any { it.forStage(now,stage) }) return true
+        return app.workPower.during(ActiveWork.Forecast) { calculate(now,stage,before,test) }
+    }
+
+    private suspend fun calculate(
+        now: ZonedDateTime, stage: String, before: List<JsonObject>, test: Boolean
+    ): Boolean {
         if (!sleepAccess()) return false
         val day = now.toLocalDate()
         val sleep = app.samsung.sleep(day.minusDays(89),day.plusDays(1),now.zone)

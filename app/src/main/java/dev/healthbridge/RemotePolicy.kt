@@ -1,6 +1,7 @@
 package dev.healthbridge
 
 import io.modelcontextprotocol.kotlin.sdk.types.ToolSchema
+import android.os.SystemClock
 import java.net.URI
 import java.security.MessageDigest
 import java.time.ZonedDateTime
@@ -40,7 +41,7 @@ internal fun fingerprint(secret: String): String =
     MessageDigest.getInstance("SHA-256").digest(secret.toByteArray()).joinToString("") { "%02x".format(it) }
 
 // Only the digest of each temporary authorization code stays in memory.
-internal class LinkCodes(private val clock: () -> Long = { System.nanoTime()/1_000_000L }) {
+internal class LinkCodes(private val clock: () -> Long = SystemClock::elapsedRealtime) {
     private data class Grant(val code: String, val id: String, val expires: Long)
     private var pending: Grant? = null
     @Synchronized fun issue(agent: Agent): String {
@@ -57,24 +58,33 @@ internal class LinkCodes(private val clock: () -> Long = { System.nanoTime()/1_0
     @Synchronized fun clear() { pending = null }
 }
 
-internal class DeleteGate {
-    class Approval(val agent: String, val recordId: String, val remote: Boolean, val details:String?=null) {
+internal class DeleteGate(private val clock: () -> Long = SystemClock::elapsedRealtime) {
+    class Approval(val agent: String, val recordId: String, val remote: Boolean, val details:String?, val deadline: Long) {
         val decision = CompletableDeferred<Boolean>()
     }
     val pending = MutableStateFlow<Approval?>(null)
 
+    fun expire() {
+        val item = pending.value ?: return
+        if (clock() >= item.deadline && pending.compareAndSet(item,null)) item.decision.complete(false)
+    }
+
     suspend fun confirm(agent: String?, recordId: String, details:String?=null, authorize: () -> Unit = {}): Boolean {
-        val question = Approval(agent ?: "Local client", recordId, agent != null, details)
+        // Coroutine timers pause during device sleep. Approvals must still expire.
+        expire()
+        val deadline = clock() + 32_000L
+        val question = Approval(agent ?: "Local client", recordId, agent != null, details, deadline)
         if (!pending.compareAndSet(null, question)) return false
         try {
             // If access changed before this approval took the slot, release it immediately.
             authorize()
-            return withTimeoutOrNull(32_000) { question.decision.await() } == true
+            return withTimeoutOrNull(32_000) { question.decision.await() } == true && clock() < deadline
         } finally {
             pending.compareAndSet(question, null)
         }
     }
     fun answer(question: Approval, approved: Boolean) {
+        expire()
         if (pending.value === question) question.decision.complete(approved)
     }
     fun cancelRemote(agent: String? = null) {

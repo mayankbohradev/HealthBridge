@@ -110,6 +110,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         LifecycleResumeEffect(refreshing) {
+            app.remote.deletion.expire()
             battery = batteryMessage(getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))
             val job = scope.launch {
                 launch {

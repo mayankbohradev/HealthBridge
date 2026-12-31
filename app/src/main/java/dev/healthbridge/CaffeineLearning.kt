@@ -110,14 +110,14 @@ internal fun caffeineHistoryStart(saved: List<JsonObject>, now: ZonedDateTime): 
 }
 
 // Rebuild available nights after settlement to pick up corrections and removals.
-internal suspend fun BridgeApp.refreshCaffeineLearning(now: ZonedDateTime) {
-    if (now.hour < 14 || !bedtimeEnabled(this)) return
+internal suspend fun BridgeApp.refreshCaffeineLearning(now: ZonedDateTime): Boolean {
+    if (now.hour < 14 || !bedtimeEnabled(this)) return true
     val day = now.toLocalDate()
     val previous = wellnessStore.learningData(now)
     val saved = wellnessStore.get(forecastKey)?.objects("forecasts").orEmpty()
     val latest = saved.filter { it.str("zone") == now.zone.id && "actual" in it }
         .maxOfOrNull { Instant.parse(it.str("settledAt")) }?.toString()
-    if (previous?.str("date") == day.toString() && previous.str("lastScore") == latest) return
+    if (previous?.str("date") == day.toString() && previous.str("lastScore") == latest) return true
     suspend fun load(from: LocalDate): List<JsonObject>? {
         val q = Command.Wellness("get_caffeine_window",JsonObject(emptyMap()),from,day,now.toInstant(),now.zone)
         val sleep = samsung.sleep(from,day.plusDays(1),now.zone)
@@ -129,26 +129,29 @@ internal suspend fun BridgeApp.refreshCaffeineLearning(now: ZonedDateTime) {
         return caffeineObservations(saved,classifiedSleeps(sleep.objects("records"),now.zone,q.at),events,
             caffeineFreeDates(logs,q,includeProvisional=false).toSet(),from,now)
     }
-    val from = caffeineHistoryStart(saved,now)
-    val observations = if (from == null) emptyList() else load(from) ?: run {
-        // A phone can deny the longer history read. Retry the shorter range without new permissions.
-        val recent = day.minusDays(28)
-        if (from >= recent) return
-        val fresh = load(recent) ?: return
-        previous?.objects("observations").orEmpty().filter {
-            LocalDate.parse(it.str("date")) in from..recent.minusDays(1)
-        } + fresh
+    return workPower.during(ActiveWork.Learning) {
+        val from = caffeineHistoryStart(saved,now)
+        val observations = if (from == null) emptyList() else load(from) ?: run {
+            // A phone can deny the longer history read. Retry the shorter range without new permissions.
+            val recent = day.minusDays(28)
+            if (from >= recent) return@during false
+            val fresh = load(recent) ?: return@during false
+            previous?.objects("observations").orEmpty().filter {
+                LocalDate.parse(it.str("date")) in from..recent.minusDays(1)
+            } + fresh
+        }
+        currentCoroutineContext().ensureActive()
+        if (bedtimeEnabled(this)) wellnessStore.saveForecastData(learningKey,buildJsonObject {
+            put("version",learnerVersion)
+            put("date",day.toString())
+            put("asOf",now.toInstant().toString())
+            put("zone",now.zone.id)
+            put("lastScore",latest)
+            put("observations",JsonArray(observations))
+            put("model",caffeineLearning(observations,day))
+        })
+        true
     }
-    currentCoroutineContext().ensureActive()
-    if (bedtimeEnabled(this)) wellnessStore.saveForecastData(learningKey,buildJsonObject {
-        put("version",learnerVersion)
-        put("date",day.toString())
-        put("asOf",now.toInstant().toString())
-        put("zone",now.zone.id)
-        put("lastScore",latest)
-        put("observations",JsonArray(observations))
-        put("model",caffeineLearning(observations,day))
-    })
 }
 
 internal fun WellnessStore.cutoffContext(

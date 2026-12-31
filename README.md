@@ -562,6 +562,17 @@ It compares each prediction with the recorded bedtime within 30 minutes.
 Only earlier nights contribute to each prediction.
 This test does not measure caffeine clearance or predict an individual response.
 
+### Background power use
+
+Keep the MCP server on for remote access and automatic forecasts.
+The server lets the CPU sleep between requests. It does not keep Wi-Fi in high-performance mode.
+HealthBridge uses short CPU wake locks for active requests, forecasts and caffeine calculations.
+It releases each lock when the work ends. Each lock also has a time limit of 65 seconds or less.
+
+If the phone loses its network connection, HealthBridge waits for a network before it reconnects.
+Android can delay network access during deep sleep. Retry a remote request after the phone reconnects.
+The phone schedules bedtime forecasts separately. They do not need a network connection.
+
 ### Set up daily bedtime forecasts
 
 1. Give HealthBridge permission to read sleep data from Samsung Health.
@@ -580,7 +591,8 @@ The phone checks at 08:00, 14:00, 18:00, 21:00, 22:00 and 23:00 local time.
 Each check uses a separate Android alarm. These alarms can wake HealthBridge when the phone is locked.
 They do not ring or turn on the display.
 HealthBridge sets the alarms again after a clock or time zone change.
-Without alarm access, the timer works only while the server runs. Android can delay it.
+Without exact alarm access, a backup alarm can wake the running server. Android can delay it.
+If a forecast fails, HealthBridge can request one extra wake-up in that time slot.
 If you revoke access, Android stops the app and cancels its alarms.
 Open HealthBridge, allow alarms and start the server again.
 After a restart, unlock the phone once. An alarm can start the server again with its previous network settings.

@@ -1,6 +1,5 @@
 package dev.healthbridge
 
-import android.annotation.SuppressLint
 import android.app.*
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -8,7 +7,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
 import android.content.pm.ServiceInfo
-import android.net.wifi.WifiManager
 import android.os.PowerManager
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -83,7 +81,10 @@ class McpForegroundService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        if (alarm) ForecastAlarms.sync(app) else ForecastAlarms.serverChanged(app,true)
+        if (alarm) {
+            if (trigger?.diagnostic != true) app.bedtime.wake()
+            ForecastAlarms.sync(app)
+        } else ForecastAlarms.serverChanged(app,true)
         if (trigger?.diagnostic == true && batch > 0) testForecasts(trigger,batch)
         app.state.value = ServerState(Phase.Starting)
         serving = scope.launch {
@@ -121,43 +122,38 @@ class McpForegroundService : Service() {
         fun locked() = getSystemService(KeyguardManager::class.java).isDeviceLocked &&
             !getSystemService(PowerManager::class.java).isInteractive
         if (!ForecastAlarms.currentTest(app,batch)) return
-        scope.launch {
-            // Both the receiver and the result run on Main. A brief unlock invalidates
-            // the test even if the screen is off again when the read finishes.
-            var stayedLocked = locked()
-            val monitor = object : BroadcastReceiver() {
-                override fun onReceive(context: Context, intent: Intent) { stayedLocked = false }
-            }
-            val events = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_USER_PRESENT) }
-            val result = try {
-                ContextCompat.registerReceiver(app,monitor,events,ContextCompat.RECEIVER_NOT_EXPORTED)
-                try {
-                    withContext(Dispatchers.IO) { app.bedtime.testForecast(stage,batch,::locked) }
-                } finally {
-                    app.unregisterReceiver(monitor)
+        // Take protection on the service thread before dispatching the diagnostic.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            app.workPower.during(ActiveWork.Diagnostic) {
+                // Both the receiver and the result run on Main. A brief unlock invalidates
+                // the test even if the screen is off again when the read finishes.
+                var stayedLocked = locked()
+                val monitor = object : BroadcastReceiver() {
+                    override fun onReceive(context: Context, intent: Intent) { stayedLocked = false }
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                ForecastCheck(false,false)
+                val events = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_USER_PRESENT) }
+                val result = try {
+                    ContextCompat.registerReceiver(app,monitor,events,ContextCompat.RECEIVER_NOT_EXPORTED)
+                    try {
+                        withContext(Dispatchers.IO) { app.bedtime.testForecast(stage,batch,::locked) }
+                    } finally {
+                        app.unregisterReceiver(monitor)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    ForecastCheck(false,false)
+                }
+                ForecastAlarms.testResult(app,stage,batch,result.passed,stayedLocked && result.locked && locked())
             }
-            ForecastAlarms.testResult(app,stage,batch,result.passed,stayedLocked && result.locked && locked())
         }
     }
 
     // A new token or Wi-Fi address closes old SSE sessions and rebuilds the host allowlist.
-    @SuppressLint("WakelockTimeout")
-    @Suppress("DEPRECATION")
     private suspend fun serve(ip: String?) {
         app.state.value = ServerState(Phase.Starting)
-        val power = getSystemService(PowerManager::class.java)
-            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "HealthBridge:server")
-        val wifi = applicationContext.getSystemService(WifiManager::class.java)
-            ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "HealthBridge:wifi")
         val server = McpServerManager({ app.token.value }, app::execute, app.requests::record)
-        power.acquire()
         try {
-            if (ip != null) wifi?.acquire()
             withContext(Dispatchers.IO) { server.start(if (ip == null) "127.0.0.1" else "0.0.0.0", 8080, ip) }
             app.state.value = ServerState(Phase.Online)
             combine(app.remote.link, app.remote.deletion.pending) { link, approval ->
@@ -166,15 +162,7 @@ class McpForegroundService : Service() {
                 notifications.notify(notificationId, notification(ip, true, link, approval != null))
             }
         } finally {
-            try {
-                withContext(NonCancellable + Dispatchers.IO) { server.stop() }
-            } finally {
-                try {
-                    if (wifi?.isHeld == true) wifi.release()
-                } finally {
-                    power.release()
-                }
-            }
+            withContext(NonCancellable + Dispatchers.IO) { server.stop() }
         }
     }
 

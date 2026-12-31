@@ -1,5 +1,8 @@
 package dev.healthbridge
 
+import android.net.ConnectivityManager
+import android.net.Network
+import java.io.Closeable
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.sync.Semaphore
@@ -10,6 +13,12 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.random.Random
+
+// The default route can appear before registration returns. Do not lose that event.
+internal suspend fun waitForRoute(register: (() -> Unit) -> Closeable) {
+    val ready = CompletableDeferred<Unit>()
+    register { ready.complete(Unit) }.use { ready.await() }
+}
 
 // This socket only accepts the fixed HealthBridge envelope. It cannot relay raw HTTP or open ports.
 internal class PhoneTunnel(private val app: BridgeApp) {
@@ -31,6 +40,8 @@ internal class PhoneTunnel(private val app: BridgeApp) {
                 }
                 var backoff = 1L
                 while (isActive) {
+                    if (waitIfOffline()) backoff = 1
+                    ensureActive()
                     remote.link.value = "Connecting…"
                     val verified = try {
                         connect()
@@ -47,6 +58,31 @@ internal class PhoneTunnel(private val app: BridgeApp) {
             client.dispatcher.cancelAll()
             client.connectionPool.evictAll()
             client.dispatcher.executorService.shutdown()
+        }
+    }
+
+    // Do not poll the gateway with no network. Only observe a route; never request one.
+    private suspend fun waitIfOffline(): Boolean {
+        val manager = app.getSystemService(ConnectivityManager::class.java)
+        return try {
+            if (manager.activeNetwork != null) return false
+            remote.link.value = "Waiting for network"
+            waitForRoute { ready ->
+                val callback = object : ConnectivityManager.NetworkCallback() {
+                    // An available route can still be blocked for this app.
+                    override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+                        if (!blocked) ready()
+                    }
+                }
+                manager.registerDefaultNetworkCallback(callback)
+                Closeable { manager.unregisterNetworkCallback(callback) }
+            }
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: RuntimeException) {
+            // If Android rejects registration, keep the normal bounded backoff.
+            false
         }
     }
 

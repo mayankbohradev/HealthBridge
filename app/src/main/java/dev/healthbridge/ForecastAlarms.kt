@@ -54,7 +54,42 @@ internal fun shouldArmForecasts(serverRequested: Boolean, forecasts: Boolean) = 
 internal fun userStoppedSinceStart(requestedAt: Long, userExit: Long?) =
     userExit != null && userExit >= requestedAt
 
+// One extra wake at most per failed slot in this service run. Awake retries
+// reuse the same deadline. Leave room for the next regular alarm in idle mode.
+internal class ForecastFallback {
+    private var failure: ZonedDateTime? = null
+
+    fun next(now: ZonedDateTime, due: ZonedDateTime, exact: Boolean, retry: Boolean): ZonedDateTime? {
+        val stage = stageAt(now)
+        if (retry && stage != null) {
+            val first = failure
+            if (first == null || first.zone != now.zone || first.toLocalDate() != now.toLocalDate() ||
+                stageAt(first) != stage || now < first) failure = now
+            val at = requireNotNull(failure).plusMinutes(10)
+            if (at > now && at <= due.minusMinutes(10) && !crossedForecastSlot(now,at)) return at
+        }
+        return if (exact) null else due
+    }
+}
+
 internal object ForecastAlarms {
+    const val FALLBACK = "dev.healthbridge.FORECAST_FALLBACK"
+
+    // This broadcast only nudges an existing worker. Never start a foreground
+    // service from an inexact alarm.
+    fun fallback(c: Context, at: ZonedDateTime?) {
+        val operation = PendingIntent.getBroadcast(c,0,
+            Intent(c,ForecastAlarmReceiver::class.java).setAction(FALLBACK),PendingIntent.FLAG_IMMUTABLE)
+        try {
+            if (at == null || !enabled(c)) manager(c).cancel(operation)
+            else manager(c).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,at.toInstant().toEpochMilli(),operation)
+        } catch (_: SecurityException) {
+            // A backup alarm is optional. The running timer remains available.
+        } catch (_: IllegalStateException) {
+            // The platform can limit the number of pending alarms.
+        }
+    }
+
     const val RESTORE = "dev.healthbridge.RESTORE_FORECASTS"
     const val BATCH = "diagnosticAt"
     val testStatus = MutableStateFlow("")
@@ -116,6 +151,7 @@ internal object ForecastAlarms {
 
     fun sync(c: Context, catchUp: Boolean = false) {
         if (!enabled(c) || !exact(c)) {
+            if (!enabled(c)) fallback(c,null)
             forecastTriggers.values.forEach { manager(c).cancel(operation(c,it)) }
             prefs(c).edit { remove(BATCH) }
             testStatus.value = ""
@@ -174,8 +210,17 @@ internal object ForecastAlarms {
 // Android clears alarms at reboot. Credential-protected data is available after first unlock.
 class ForecastAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        // A clock or zone change can cross a forecast time. A duplicate wake is harmless.
-        ForecastAlarms.sync(context,catchUp = true)
+        val backup = intent.action == ForecastAlarms.FALLBACK
+        if (!backup) ForecastAlarms.sync(context,catchUp = true)
+        // Also interrupt an inexact wait: its previous absolute deadline can be
+        // hours away after a clock or time-zone change. Recalculate in the worker.
+        if (backup || intent.action == Intent.ACTION_TIME_CHANGED || intent.action == Intent.ACTION_TIMEZONE_CHANGED) {
+            val app = context.applicationContext as BridgeApp
+            if (ForecastAlarms.enabled(app) && app.state.value.phase in setOf(Phase.Online,Phase.Starting)) {
+                app.bedtime.wake()
+            }
+            return
+        }
         // Preserve the user's running server across an in-place upgrade. Re-arm first,
         // so a declined foreground start cannot remove the next wake-up.
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED && Build.VERSION.SDK_INT >= 34 &&
