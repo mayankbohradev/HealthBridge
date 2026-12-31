@@ -2,7 +2,11 @@ package dev.healthbridge
 
 import android.annotation.SuppressLint
 import android.app.*
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
 import android.os.PowerManager
@@ -40,23 +44,25 @@ class McpForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
         if (action == STOP) {
-            MorningAlarm.serverChanged(app,false)
+            ForecastAlarms.serverChanged(app,false)
             if (serving == null) stopSelf() else {
                 app.state.value = ServerState(Phase.Stopping)
                 serving?.cancel()
             }
             return START_NOT_STICKY
         }
-        val alarm = action == MorningAlarm.WAKE || action == MorningAlarm.CHECK
+        val trigger = action?.let(forecastTriggers::get)
+        val alarm = trigger != null || action == ForecastAlarms.RESTORE
+        val batch = intent?.getLongExtra(ForecastAlarms.BATCH,0L) ?: 0L
         // Recheck queued deliveries after Android or the user stops the server.
-        val stale = alarm && (!MorningAlarm.enabled(app) || !MorningAlarm.exact(app))
+        val stale = alarm && (!ForecastAlarms.enabled(app) || !ForecastAlarms.exact(app))
         if (serving != null) {
             if (stale) return START_STICKY
-            if (action == MorningAlarm.WAKE) {
-                MorningAlarm.sync(app)
+            if (alarm && trigger?.diagnostic != true) {
+                ForecastAlarms.sync(app)
                 app.bedtime.wake()
             }
-            if (action == MorningAlarm.CHECK) testMorning()
+            if (trigger?.diagnostic == true && batch > 0) testForecasts(trigger,batch)
             return START_STICKY
         }
         try {
@@ -77,8 +83,8 @@ class McpForegroundService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        if (alarm) MorningAlarm.sync(app) else MorningAlarm.serverChanged(app,true)
-        if (action == MorningAlarm.CHECK) testMorning()
+        if (alarm) ForecastAlarms.sync(app) else ForecastAlarms.serverChanged(app,true)
+        if (trigger?.diagnostic == true && batch > 0) testForecasts(trigger,batch)
         app.state.value = ServerState(Phase.Starting)
         serving = scope.launch {
             var error: String? = null
@@ -106,26 +112,36 @@ class McpForegroundService : Service() {
         return START_STICKY
     }
 
-    private fun testMorning() {
-        val locked = getSystemService(KeyguardManager::class.java).isDeviceLocked
-        val screenOff = !getSystemService(PowerManager::class.java).isInteractive
-        scope.launch(Dispatchers.IO) {
-            val success = try {
-                app.bedtime.testMorning()
+    private fun testForecasts(trigger: ForecastTrigger, batch: Long) {
+        val stages = diagnosticGroups(android.os.Build.VERSION.SDK_INT)[trigger] ?: return
+        stages.forEach { testForecast(it,batch) }
+    }
+
+    private fun testForecast(stage: String, batch: Long) {
+        fun locked() = getSystemService(KeyguardManager::class.java).isDeviceLocked &&
+            !getSystemService(PowerManager::class.java).isInteractive
+        if (!ForecastAlarms.currentTest(app,batch)) return
+        scope.launch {
+            // Both the receiver and the result run on Main. A brief unlock invalidates
+            // the test even if the screen is off again when the read finishes.
+            var stayedLocked = locked()
+            val monitor = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) { stayedLocked = false }
+            }
+            val events = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_USER_PRESENT) }
+            val result = try {
+                ContextCompat.registerReceiver(app,monitor,events,ContextCompat.RECEIVER_NOT_EXPORTED)
+                try {
+                    withContext(Dispatchers.IO) { app.bedtime.testForecast(stage,batch,::locked) }
+                } finally {
+                    app.unregisterReceiver(monitor)
+                }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) { false }
-            if (!MorningAlarm.enabled(app)) return@launch
-            val result = when {
-                !success -> "Alarm received. Check sleep access and history."
-                locked && screenOff -> "Alarm and forecast passed while locked."
-                else -> "Alarm and forecast passed. Lock the phone for the next test."
+            } catch (_: Exception) {
+                ForecastCheck(false,false)
             }
-            MorningAlarm.testStatus.value = result
-            // Store only the diagnostic outcome. Never log the prediction or sensor data.
-            getSharedPreferences("morning-alarm",MODE_PRIVATE).edit()
-                .putLong("testedAt",System.currentTimeMillis()).putBoolean("passed",success)
-                .putBoolean("locked",locked).putBoolean("screenOff",screenOff).apply()
+            ForecastAlarms.testResult(app,stage,batch,result.passed,stayedLocked && result.locked && locked())
         }
     }
 

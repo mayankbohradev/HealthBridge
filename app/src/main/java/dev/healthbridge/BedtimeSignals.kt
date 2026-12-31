@@ -23,7 +23,7 @@ internal fun bedtimeEnabled(context: Context): Boolean =
 
 internal fun setBedtimeEnabled(context: Context, enabled: Boolean) {
     context.getSharedPreferences("bedtime", Context.MODE_PRIVATE).edit { putBoolean("enabled", enabled) }
-    MorningAlarm.sync(context)
+    ForecastAlarms.sync(context)
     bedtimeSettingChanges.update { it + 1 }
 }
 

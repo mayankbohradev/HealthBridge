@@ -568,8 +568,8 @@ This test does not measure caffeine clearance or predict an individual response.
 2. Start the MCP server in HealthBridge.
 3. Open **Bedtime** and turn on **Daily bedtime forecasts**.
 4. If shown, select **Allow alarms and reminders**. Enable this permission for HealthBridge. Return to the app.
-5. To test the alarm, select **Test forecast alarm**. Lock the phone for one minute.
-6. Open **Bedtime** and check the test result. The test discards its prediction.
+5. Select **Test forecast alarms**. Lock the phone. The six checks start after one minute. Allow time for them to finish.
+6. Open **Bedtime** and check the test result. The test runs all six forecasts together. It discards the predictions.
 7. To include screen activity, select **Usage access**. Allow HealthBridge in Android Settings. Return to HealthBridge.
 8. To add a plan, select **Today’s sleep plan**. Enter local times, sleepiness or the Bedtime mode setting.
 9. Select **Save plan**. The plan applies to the next forecast on the same day.
@@ -577,13 +577,14 @@ This test does not measure caffeine clearance or predict an individual response.
 11. After the next sleep sync, ask for prediction accuracy. Compare each time separately.
 
 The phone checks at 08:00, 14:00, 18:00, 21:00, 22:00 and 23:00 local time.
-Only the 08:00 check uses an Android wake-up alarm. It does not ring or turn on the display.
-The alarm uses local time after a time zone change.
+Each check uses a separate Android alarm. These alarms can wake HealthBridge when the phone is locked.
+They do not ring or turn on the display.
+HealthBridge sets the alarms again after a clock or time zone change.
 Without alarm access, the timer works only while the server runs. Android can delay it.
 If you revoke access, Android stops the app and cancels its alarms.
 Open HealthBridge, allow alarms and start the server again.
-After a restart, unlock the phone once. The alarm can start the server again with its previous network settings.
-To cancel the alarm, stop the server in HealthBridge or turn off daily forecasts.
+After a restart, unlock the phone once. An alarm can start the server again with its previous network settings.
+To cancel all six alarms, stop the server in HealthBridge or turn off daily forecasts.
 If you select **Stop** in Android's **Active apps**, start the server manually to resume.
 After an app update, check that the server is on.
 On Android 14 and later, HealthBridge can resume an active server if you allowed exact alarms.
