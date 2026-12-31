@@ -2,6 +2,8 @@ package dev.healthbridge
 
 import android.content.Intent
 import android.provider.Settings
+import android.os.Build
+import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -26,12 +28,19 @@ import kotlinx.serialization.json.*
 internal fun BedtimeSettingsPanel(app: BridgeApp, forecast: @Composable () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var enabled by remember { mutableStateOf(bedtimeEnabled(app)) }
+    var exact by remember { mutableStateOf(MorningAlarm.exact(app)) }
+    val state by app.state.collectAsState()
+    val testResult by MorningAlarm.testStatus.collectAsState()
     var access by remember { mutableStateOf(hasUsageAccess(app)) }
     var settingsError by remember { mutableStateOf(false) }
     var today by remember { mutableStateOf(LocalDate.now()) }
     var planRevision by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(app) {
         access = hasUsageAccess(app)
+        val granted = MorningAlarm.exact(app)
+        // A normal resume must not overwrite a pending same-morning catch-up.
+        if (granted && !exact) MorningAlarm.sync(app,catchUp = true)
+        exact = granted
         val job = scope.launch {
             while (isActive) {
                 val now = ZonedDateTime.now()
@@ -55,6 +64,25 @@ internal fun BedtimeSettingsPanel(app: BridgeApp, forecast: @Composable () -> Un
             "Daily forecasts also enable automatic caffeine timing comparisons. Switch off to pause both.",
             color = slate, fontSize = 14.sp, lineHeight = 20.sp)
         if (enabled) {
+            HorizontalDivider(Modifier.padding(vertical = 12.dp), color = mist)
+            val running = state.phase == Phase.Online
+            Text("8:00 AM forecast",fontWeight = FontWeight.Medium)
+            Text(when {
+                !running -> "Start the MCP server to schedule the alarm."
+                !exact -> "Allow alarms and reminders. Without access, the timer needs a running server and may be late."
+                else -> "Android wakes HealthBridge even when locked. After a restart, unlock once. The alarm can restart the server. Stop the server to cancel."
+            },color = slate,fontSize = 14.sp,lineHeight = 20.sp)
+            if (!exact && Build.VERSION.SDK_INT >= 31) {
+                TextButton(onClick = {
+                    try {
+                        app.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                            Uri.parse("package:" + app.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (_: Exception) { settingsError = true }
+                }) { Text("Allow alarms and reminders") }
+            } else if (running) {
+                TextButton(onClick = { MorningAlarm.test(app) }) { Text("Test forecast alarm") }
+                if (testResult.isNotEmpty()) Text(testResult,color=slate,fontSize=14.sp,lineHeight=20.sp)
+            }
             HorizontalDivider(Modifier.padding(vertical = 12.dp), color = mist)
             key(today, access, planRevision) { forecast() }
             key(today) {

@@ -567,13 +567,29 @@ This test does not measure caffeine clearance or predict an individual response.
 1. Give HealthBridge permission to read sleep data from Samsung Health.
 2. Start the MCP server in HealthBridge.
 3. Open **Bedtime** and turn on **Daily bedtime forecasts**.
-4. To include screen activity, select **Usage access**. Allow HealthBridge in Android Settings. Return to HealthBridge.
-5. To add a plan, select **Today’s sleep plan**. Enter local times, sleepiness or the Bedtime mode setting.
-6. Select **Save plan**. The plan applies to the next forecast on the same day.
-7. Keep the server on. Ask your connected assistant to show tonight’s bedtime forecast.
-8. After the next sleep sync, ask for prediction accuracy. Compare each time separately.
+4. If shown, select **Allow alarms and reminders**. Enable this permission for HealthBridge. Return to the app.
+5. To test the alarm, select **Test forecast alarm**. Lock the phone for one minute.
+6. Open **Bedtime** and check the test result. The test discards its prediction.
+7. To include screen activity, select **Usage access**. Allow HealthBridge in Android Settings. Return to HealthBridge.
+8. To add a plan, select **Today’s sleep plan**. Enter local times, sleepiness or the Bedtime mode setting.
+9. Select **Save plan**. The plan applies to the next forecast on the same day.
+10. Keep the server on. Ask your connected assistant to show tonight’s bedtime forecast.
+11. After the next sleep sync, ask for prediction accuracy. Compare each time separately.
 
 The phone checks at 08:00, 14:00, 18:00, 21:00, 22:00 and 23:00 local time.
+Only the 08:00 check uses an Android wake-up alarm. It does not ring or turn on the display.
+The alarm uses local time after a time zone change.
+Without alarm access, the timer works only while the server runs. Android can delay it.
+If you revoke access, Android stops the app and cancels its alarms.
+Open HealthBridge, allow alarms and start the server again.
+After a restart, unlock the phone once. The alarm can start the server again with its previous network settings.
+To cancel the alarm, stop the server in HealthBridge or turn off daily forecasts.
+If you select **Stop** in Android's **Active apps**, start the server manually to resume.
+After an app update, check that the server is on.
+On Android 14 and later, HealthBridge can resume an active server if you allowed exact alarms.
+Some phones stop the app during installation. In that case, start the server again.
+After a force stop, open HealthBridge and start the server again.
+A forecast cannot make a watch sync earlier. Check Samsung Health if sleep data is missing.
 If the service starts late, it records only the current time slot. It uses the actual issue time.
 A request to read the forecast cannot create or replace a saved forecast.
 

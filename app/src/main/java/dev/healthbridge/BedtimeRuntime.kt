@@ -6,6 +6,7 @@ import androidx.compose.ui.unit.sp
 import java.time.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
@@ -67,6 +68,13 @@ private suspend fun BridgeApp.contextForForecast(
 
 internal class BedtimeCoordinator(private val app: BridgeApp) {
     private val lock = Mutex()
+    private val alarm = Channel<Unit>(Channel.CONFLATED)
+    fun wake() { alarm.trySend(Unit) }
+
+    // Use the production read and model path, without settling or saving any prediction.
+    suspend fun testMorning(): Boolean = withTimeoutOrNull(60_000L) {
+        lock.withLock { bedtimeEnabled(app) && record(test = true) }
+    } == true
     private val store get() = app.wellnessStore
     private fun rows() = store.get(forecastKey)?.objects("forecasts").orEmpty()
     private suspend fun sleepAccess() =
@@ -97,25 +105,27 @@ internal class BedtimeCoordinator(private val app: BridgeApp) {
             val due = (if (next == null) now.toLocalDate().plusDays(1) else now.toLocalDate())
                 .atTime(next ?: 8,0).atZone(now.zone)
             val limit = if (retry) 300_000L else 900_000L
-            delay(Duration.between(now,due).toMillis().coerceIn(1_000L,limit))
+            withTimeoutOrNull(Duration.between(now,due).toMillis().coerceIn(1_000L,limit)) {
+                alarm.receive()
+            }
         }
     }
 
-    private suspend fun record(): Boolean {
+    private suspend fun record(test: Boolean = false): Boolean {
         val now = ZonedDateTime.now()
-        val stage = stageAt(now) ?: return true
+        val stage = if (test) "morning" else stageAt(now) ?: return true
         val before = rows()
-        if (before.any { it.forStage(now,stage) }) return true
+        if (!test && before.any { it.forStage(now,stage) }) return true
         if (!sleepAccess()) return false
         val day = now.toLocalDate()
         val sleep = app.samsung.sleep(day.minusDays(89),day.plusDays(1),now.zone)
         if ("error" in sleep) return false
         val raw = sleep.objects("records")
         val nights = classifiedSleeps(raw,now.zone,now.toInstant())
-        val settled = settleForecasts(before,nights,now)
+        val settled = if (test) before else settleForecasts(before,nights,now)
         val signals = app.contextForForecast(now,raw,nights)
         val issue = ZonedDateTime.now()
-        if (issue.zone != now.zone || day != issue.toLocalDate() || stageAt(issue) != stage || issue < now) return false
+        if (issue.zone != now.zone || day != issue.toLocalDate() || (!test && stageAt(issue) != stage) || issue < now) return false
         val row = forecastRow(buildJsonObject {
             put("nights",JsonArray(nights))
             put("zone",now.zone.id)
@@ -123,6 +133,7 @@ internal class BedtimeCoordinator(private val app: BridgeApp) {
             put("stage",stage)
             put("signals",signals)
         },settled)
+        if (test) return row != null && bedtimeEnabled(app)
         val updated = if (row == null) settled else appendForecast(settled,row)
         currentCoroutineContext().ensureActive()
         if (updated != before && bedtimeEnabled(app)) {

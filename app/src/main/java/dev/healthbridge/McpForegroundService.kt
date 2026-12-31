@@ -38,14 +38,27 @@ class McpForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == STOP) {
+        val action = intent?.action
+        if (action == STOP) {
+            MorningAlarm.serverChanged(app,false)
             if (serving == null) stopSelf() else {
                 app.state.value = ServerState(Phase.Stopping)
                 serving?.cancel()
             }
             return START_NOT_STICKY
         }
-        if (serving != null) return START_STICKY
+        val alarm = action == MorningAlarm.WAKE || action == MorningAlarm.CHECK
+        // Recheck queued deliveries after Android or the user stops the server.
+        val stale = alarm && (!MorningAlarm.enabled(app) || !MorningAlarm.exact(app))
+        if (serving != null) {
+            if (stale) return START_STICKY
+            if (action == MorningAlarm.WAKE) {
+                MorningAlarm.sync(app)
+                app.bedtime.wake()
+            }
+            if (action == MorningAlarm.CHECK) testMorning()
+            return START_STICKY
+        }
         try {
             notifications.createNotificationChannel(
                 NotificationChannel(channel, "MCP server", NotificationManager.IMPORTANCE_LOW)
@@ -57,6 +70,15 @@ class McpForegroundService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        // A foreground-service PendingIntent must meet Android's startForeground
+        // deadline even when a stale alarm is discarded. Never open a socket here.
+        if (stale) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        if (alarm) MorningAlarm.sync(app) else MorningAlarm.serverChanged(app,true)
+        if (action == MorningAlarm.CHECK) testMorning()
         app.state.value = ServerState(Phase.Starting)
         serving = scope.launch {
             var error: String? = null
@@ -82,6 +104,29 @@ class McpForegroundService : Service() {
             }
         }
         return START_STICKY
+    }
+
+    private fun testMorning() {
+        val locked = getSystemService(KeyguardManager::class.java).isDeviceLocked
+        val screenOff = !getSystemService(PowerManager::class.java).isInteractive
+        scope.launch(Dispatchers.IO) {
+            val success = try {
+                app.bedtime.testMorning()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) { false }
+            if (!MorningAlarm.enabled(app)) return@launch
+            val result = when {
+                !success -> "Alarm received. Check sleep access and history."
+                locked && screenOff -> "Alarm and forecast passed while locked."
+                else -> "Alarm and forecast passed. Lock the phone for the next test."
+            }
+            MorningAlarm.testStatus.value = result
+            // Store only the diagnostic outcome. Never log the prediction or sensor data.
+            getSharedPreferences("morning-alarm",MODE_PRIVATE).edit()
+                .putLong("testedAt",System.currentTimeMillis()).putBoolean("passed",success)
+                .putBoolean("locked",locked).putBoolean("screenOff",screenOff).apply()
+        }
     }
 
     // A new token or Wi-Fi address closes old SSE sessions and rebuilds the host allowlist.

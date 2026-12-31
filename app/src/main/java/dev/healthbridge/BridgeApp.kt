@@ -45,6 +45,7 @@ class BridgeApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        MorningAlarm.honorSystemStop(this)
         val saved = settings.getString("token", null)
         if (saved.isNullOrBlank()) regenerate() else token.value = saved
         val networkRequest = NetworkRequest.Builder()
