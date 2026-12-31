@@ -159,5 +159,5 @@ internal fun knownReadCatalog(names:List<String>):Boolean {
     val all=definitions.keys.filter(::isReadTool).toSet()
     val got=names.toSet()
     // A gateway rollback can limit discovery to the original five reads.
-    return got.size==names.size && (got==all || got==all-"get_weekly_summary" || got==all-wellnessNames-"get_weekly_summary" || got==all-wellnessNames-catalog.keys)
+    return got.size==names.size && (got==all || got==all-"get_bedtime_forecast" || got==all-caffeineInsightNames-"get_beverage_profiles"-"get_bedtime_forecast" || got==all-"get_bedtime_forecast"-"get_weekly_summary" || got==all-"get_weekly_summary" || got==all-wellnessNames-"get_weekly_summary" || got==all-wellnessNames-catalog.keys)
 }

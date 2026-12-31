@@ -9,7 +9,7 @@ internal const val intakeRule = "Use Health Connect nutrition.totals once for in
 internal const val summaryInstructions = "For daily health summaries use get_daily_summary. For weekly health summaries use get_weekly_summary. $intakeRule"
 private val macroKeys=listOf("calories","protein_g","carbs_g","fat_g")
 
-private val trackedKeys=macroKeys+listOf("fiber_g","sodium_mg")
+private val trackedKeys=macroKeys+listOf("fiber_g","sodium_mg","caffeine_mg")
 
 // Use explicit units and retain only nutrients the source actually supplied.
 internal fun NutritionRecord.nutrients():Map<String,Double> = buildMap {
@@ -83,7 +83,7 @@ internal fun uniqueFood(rows:List<NutritionRecord>,owner:String,mealType:Int?=nu
         val r=item.record
         val name=r.name.orEmpty().trim().lowercase(Locale.ROOT).replace(whitespace," ")
         val kcal=item.values["calories"]
-        if(r.metadata.dataOrigin.packageName.isBlank() || name.isBlank() || kcal==null || kcal<=0)null
+        if(r.metadata.dataOrigin.packageName.isBlank() || name.isBlank() || kcal==null || (kcal<=0 && item.values["caffeine_mg"]==null))null
         else MirrorKey(r.startTime,r.mealType,name,kcal)
     }
     for((key,items) in groups) {
@@ -232,8 +232,9 @@ internal fun FoodBatch.summary(first:LocalDate,last:LocalDate,zone:ZoneId,owner:
             put("time",row.startTime.atZone(zone).toOffsetDateTime().toString())
             put("meal_type",mealCodes.entries.find{it.value==row.mealType}?.key?:"unknown")
             put("food_name",row.name)
+            caffeineFields(item.caffeineInfo(),row.mealFlag()?.endsWith("a") == true)
             macroKeys.forEach{put(it,item.values[it])}
-            item.values.filterKeys{it !in macroKeys}.forEach{(k,v)->put(k,v)}
+            item.values.filterKeys{it !in macroKeys && it != "caffeine_mg"}.forEach{(k,v)->put(k,v)}
         }
     }
 }

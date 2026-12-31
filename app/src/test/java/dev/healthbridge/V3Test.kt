@@ -42,7 +42,7 @@ class V3Test {
             "get_workout_summary",
             "get_sleep_trends",
             "get_meal_preview")
-        assertEquals(58, definitions.size)
+        assertEquals(71, definitions.size)
         assertTrue(definitions.keys.containsAll(extra))
         for (t in extra) {
             assertTrue(t,definitions.getValue(t).description.length>=65)
@@ -118,7 +118,10 @@ class V3Test {
         assertThrows(IllegalArgumentException::class.java){call("get_blood_glucose","""{"offset":-1}""")}
         val reads=definitions.keys.filter(::isReadTool)
         assertTrue(knownReadCatalog(reads))
+        assertTrue(knownReadCatalog(reads-"get_bedtime_forecast"))
+        assertTrue(knownReadCatalog(reads.filterNot{it=="get_bedtime_forecast" || it in caffeineInsightNames || it=="get_beverage_profiles"}))
         assertTrue(knownReadCatalog(reads-"get_weekly_summary"))
+        assertTrue(knownReadCatalog(reads-"get_bedtime_forecast"-"get_weekly_summary"))
         assertTrue(knownReadCatalog(reads.filterNot{it in wellnessNames || it=="get_weekly_summary"}))
         assertTrue(knownReadCatalog(reads.take(5)))
         assertFalse(knownReadCatalog(reads.take(4)))

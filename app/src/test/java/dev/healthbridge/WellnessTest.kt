@@ -41,17 +41,20 @@ class WellnessTest {
     }
 
     @Test fun schemaAndWriteBoundary() {
-        assertEquals(16,wellnessTools.size)
-        assertEquals(53,definitions.keys.count(::isReadTool))
+        assertEquals(29,wellnessTools.size)
+        assertEquals(64,definitions.keys.count(::isReadTool))
         assertTrue(isReadTool("compute_wellness_report"))
         val ok=mapOf("log_daily_check_in" to """{"date":"2026-04-04","stress":3}""",
+            "simulate_caffeine_intake" to """{"mg":90}""",
+            "save_beverage_profile" to """{"name":"Test brew","mg":40}""",
+            "log_caffeine_free_day" to """{"date":"2026-04-04"}""",
             "get_wellness_report" to """{"report_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}""",
             "log_caffeine_event" to """{"time":"2026-04-05T09:00:00+05:30","mg":100}""",
             "get_workout_time_series" to """{"start":"2026-04-05T08:00:00Z"}""",
             "log_workout_rpe" to """{"start":"2026-04-05T08:00:00Z","rpe":6}""")
         for (def in wellnessTools) {
             val q=call(def.name,ok[def.name]?:"{}")
-            assertEquals(def.name.startsWith("log_"),!isReadTool(q.tool))
+            assertEquals(def.name.startsWith("log_") || def.name=="save_beverage_profile",!isReadTool(q.tool))
         }
         for ((tool,args) in listOf("get_hrv" to """{"days":0}""", "get_heart_rate_series" to """{"offset":-1}""",
             "log_caffeine_event" to """{"time":"2026-04-05T09:00:00Z","mg":100}""",
@@ -72,6 +75,11 @@ class WellnessTest {
         assertEquals(r,wellnessReport(JsonObject(s.toList().reversed().toMap())))
         assertNotEquals(r.str("reportId"),wellnessReport(snapshot()).str("reportId"))
         assertNotEquals(r.str("settingsRevision"),wellnessReport(snapshot(args="""{"half_life_hours":6}""")).str("settingsRevision"))
+    }
+    @Test fun reportKeepsConfirmedFreeDistinctFromUnknown() {
+        val confirmed=snapshot("""{"caffeineFreeDates":["2026-04-03","2026-04-04","2026-04-05"]}""")
+        assertEquals(0.0,wellnessReport(confirmed).num("remainingMg")!!,0.0)
+        assertNull(wellnessReport(snapshot()).num("remainingMg"))
     }
     @Test fun gapsAndMidnight() {
         val blank=wellnessReport(snapshot())

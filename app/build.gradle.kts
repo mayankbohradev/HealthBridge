@@ -23,8 +23,8 @@ android {
         buildConfigField("String", "GATEWAY", "\"$gateway\"")
         minSdk = 29
         targetSdk = 35
-        versionCode = 8
-        versionName = "4.2.1"
+        versionCode = 11
+        versionName = "4.4.1"
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {

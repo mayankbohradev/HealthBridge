@@ -28,7 +28,7 @@ export class PhoneRelay extends DurableObject {
         clearTimeout(timer);
         resolve(Response.json(data));
       };
-      const timer = setTimeout(()=>finish({status:504}), ['delete_nutrition_log','log_caffeine_event','log_daily_check_in','log_workout_rpe','get_wellness_snapshot','compute_wellness_report'].includes(command.name) ? 42000 : 22000);
+      const timer = setTimeout(()=>finish({status:504}), ['delete_nutrition_log','log_caffeine_free_day','save_beverage_profile','get_bedtime_forecast','get_prediction_accuracy','log_caffeine_event','log_daily_check_in','log_workout_rpe','get_wellness_snapshot','compute_wellness_report'].includes(command.name) ? 42000 : 22000);
       this.pending.set(id,{ws,finish});
       try { ws.send(JSON.stringify({...command,id})); }
       catch { finish({status:503}); }

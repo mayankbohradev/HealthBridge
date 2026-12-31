@@ -1,5 +1,7 @@
 // A self-contained MCP Apps view. No remote assets, calls, persistent storage or write controls.
 import {style, marks} from './presentation.mjs';
+import {caffeineCards} from './caffeine.mjs';
+import {bedtimeCards} from './bedtime.mjs';
 const script=String.raw`(function view(){
   const main=document.querySelector('main');
   const root=main;
@@ -33,6 +35,7 @@ const script=String.raw`(function view(){
   // Convert the SDK's UTC instants only when the phone provided its reporting zone.
   // Keep the original instant for ordering through clock changes and for exact session lookups.
   function inZone(d){
+    if(d.tool==='get_bedtime_forecast'&&!d.timeZone&&d.zone)d={...d,timeZone:d.zone};
     if(!d.timeZone&&array(d.workouts).length){
       // Older phone versions omit the zone. Explicitly label the viewing device's zone.
       const zone=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
@@ -52,7 +55,8 @@ const script=String.raw`(function view(){
       return p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute+':'+p.second;
     }
     const asLocal=r=>r.start&&d.tool==='get_training_sessions'?{...r,start:local(r.start)}:r.time?{...r,time:local(r.time),instant:r.time}:r;
-    return {...d,workouts:array(d.workouts).map(w=>({...w,start:local(w.start),end:local(w.end),originalStart:w.start,instant:w.start})),rows:array(d.rows).map(asLocal),measurements:array(d.measurements).map(asLocal),start:local(d.start),end:local(d.end),originalStart:d.start};
+    return {...d,workouts:array(d.workouts).map(w=>({...w,start:local(w.start),end:local(w.end),originalStart:w.start,instant:w.start})),rows:array(d.rows).map(asLocal),measurements:array(d.measurements).map(asLocal),start:local(d.start),end:local(d.end),originalStart:d.start,
+      asOf:local(d.asOf),time:local(d.time),windowStartAt:local(d.windowStartAt),cutoffAt:local(d.cutoffAt),bedtimeAt:local(d.bedtimeAt),personalizedAt:local(d.personalizedAt)};
   }
   const array=x=>Array.isArray(x)?x.filter(r=>r&&typeof r==='object'):[];
   const avg=xs=>{const a=xs.filter(finite);return a.length?a.reduce((n,v)=>n+v,0)/a.length:null};
@@ -73,9 +77,9 @@ const script=String.raw`(function view(){
     vector(svg,'path',{d:marks[key]||marks.report});
   }
   function category(name){
-    if(/sleep|nightly/.test(name))return ['sleep','sleep'];
+    if(/sleep|nightly|circadian|prediction_accuracy|bedtime/.test(name))return ['sleep','sleep'];
     if(/water/.test(name))return ['body','water'];
-    if(/caffeine/.test(name))return ['day','cup'];
+    if(/caffeine|beverage/.test(name))return ['day','cup'];
     if(/meal|macro|nutrition/.test(name))return ['food','food'];
     if(/heart|blood|vital|hrv|respiratory|irregular/.test(name))return ['pulse','pulse'];
     if(/training|workout|active_time|exercise/.test(name))return ['move','run'];
@@ -207,8 +211,8 @@ const script=String.raw`(function view(){
         else if(line)stick.style.top=fromTop(v)+'%';
         else if(v===0)button.className='zero';
         else stick.style.height=Math.max(3,100*(v-min)/(max-min||1))+'%';
-        if(line||format===duration){
-          const value=!finite(v)?'—':format===duration?Math.floor(Math.round(v)/60)+':'+String(Math.round(v)%60).padStart(2,'0'):fmt(v);
+        if(line||format===duration||options.valueLabel){
+          const value=!finite(v)?'—':options.valueLabel?.(v)??(format===duration?Math.floor(Math.round(v)/60)+':'+String(Math.round(v)%60).padStart(2,'0'):fmt(v));
           if(value.length<=5)add(button,'small',value);
         }
         add(button,'span',caption);
@@ -243,13 +247,13 @@ const script=String.raw`(function view(){
       const position=({ArrowLeft:current-1,ArrowRight:current+1,Home:0,End:rows.length-1})[e.key];
       if(finite(position)){e.preventDefault();pick(position,true)}
     };
-    pick(values.findLastIndex(finite));
+    pick(finite(values[options.index])?options.index:values.findLastIndex(finite));
   }
-  function segments(el,parts){
+  function segments(el,parts,unit='min'){
     const strip=add(el,'div',null,'strip');
     for(const [key,value,color] of parts){
       if(!finite(value)||value<=0)continue;
-      const item=add(strip,'i');item.style.background=color;item.style.flex=String(value);item.title=key+' · '+fmt(value)+' min';
+      const item=add(strip,'i');item.style.background=color;item.style.flex=String(value);item.title=key+' · '+withUnit(value,unit);
     }
   }
   function legend(el,parts,format=duration){
@@ -505,12 +509,19 @@ const script=String.raw`(function view(){
     }
   }
   const macroFacts=(el,r)=>facts(el,macroFields.map(([k,name,u])=>[name,r[k],u]));
-  const mealReadings=[['fiber_g','Dietary fibre','g'],['sodium_mg','Sodium','mg']];
+  const mealReadings=[['fiber_g','Dietary fibre','g'],['sodium_mg','Sodium','mg'],['caffeine_mg','Caffeine','mg']];
   function mealExtras(el,meal,incomplete={},count){
     const group=add(el,'div',null,'readings');
     for(const [key,title,u] of mealReadings){
       const v=meal?.[key],known=incomplete?.[key];
-      const row=pair(group,title,withUnit(v,u));
+      if(key==='caffeine_mg'&&!finite(v)&&!meal?.caffeine_source&&count!=null)continue;
+      const caffeine=key==='caffeine_mg',estimated=caffeine&&meal?.caffeine_estimated&&finite(v);
+      const row=pair(group,title,estimated?'≈ '+withUnit(v,u):withUnit(v,u));
+      if(caffeine&&count==null){
+        const details=[meal?.caffeine_source||(!finite(v)?'Unknown':null),mgRange(meal?.caffeine_low_mg,meal?.caffeine_high_mg),
+          meal?.time_estimated?'Time estimated':null].filter(Boolean);
+        if(details.length)add(row.firstChild,'small',details.join(' · '));
+      }
       if(finite(known)&&known<count)add(row.firstChild,'small',known+' of '+count+' entries');
     }
   }
@@ -531,11 +542,12 @@ const script=String.raw`(function view(){
       }
     }
     food(el,totals);
-    mealExtras(el,totals,partial,entries.length);
+    if(entries.length===1)mealExtras(el,{...totals,...entries[0]});
+    else mealExtras(el,{...totals,caffeine_estimated:entries.some(r=>r.caffeine_estimated)},partial,entries.length);
     if(incomplete.length)note(el,'Incomplete totals are hidden. Entries with values for each nutrient · '+incomplete.join(', ')+'.');
   }
   function nutrients(el,data,incomplete={},count){
-    const extra=Object.entries(data||{}).filter(([key,v])=>finite(v)&&/_(mg|g|kcal)$/.test(key)&&![...macroFields,...mealReadings].some(([k])=>k===key));
+    const extra=Object.entries(data||{}).filter(([key,v])=>finite(v)&&!key.startsWith('caffeine_')&&/_(mg|g|kcal)$/.test(key)&&![...macroFields,...mealReadings].some(([k])=>k===key));
     if(!extra.length)return;
     const box=fold(el,'Other nutrients',extra.length);
     for(const [k,v] of extra){
@@ -721,19 +733,28 @@ const script=String.raw`(function view(){
   function wellnessCard(el,d){
     if(!d.reportId){note(el,'No verified report received. Request a wellness report to start.');return}
     const s=d.settings||{};
+    const timing=d.caffeineWindow||{},cutoff=d.cutoff??timing.cutoff;
+    const cutoffLabel=timing.status==='closed'?'Cutoff · closed':'Caffeine cutoff';
+    const range=mgRange(d.lowMg,d.highMg);
     const saved=d.tool==='get_wellness_report';
     hero(el,saved?'Saved report · sleep':'Recorded sleep',duration(d.todayMinutes),d.priority);
-    tiles(el,[['7-day average',duration(d.averageMinutes)],['Caffeine cutoff',s.bedtime?d.cutoff:'—'],['Sleep shortfall',duration(d.shortfallMinutes)],['Est. caffeine left',d.remainingMg,'mg']]);
+    tiles(el,[['7-day average',duration(d.averageMinutes)],[cutoffLabel,cutoff],['Sleep shortfall',duration(d.shortfallMinutes)],['Est. caffeine left',d.remainingMg,'mg']]);
     for(const [k,title] of [['sleep','Sleep'],['timing','Timing'],['baseline','Recovery'],['effort','Training']]){
-      const body=k==='sleep'?el:fold(el,title);
+      const body=k==='sleep'?el:fold(el,title,k==='timing'?range:null);
       if(k==='sleep'){
         const sleep=fold(el,'Sleep',fmt(d.observedNights)+' of 7 nights');
         heading(sleep,'Target '+duration(s.sleepTarget));
         chart(sleep,array(d.nights),r=>r.minutes,duration,(e,r)=>facts(e,[['Sleep score',r.sleepScore]]),{what:'sleep durations'});
         add(sleep,'p','Shortfall counts recorded nights only. Extra sleep does not offset missed minutes.','foot');
       }else if(k==='timing'){
-        facts(body,[['Bedtime goal',s.bedtime],['Wake goal',s.wakeTime],['Goal window',duration(d.goalWindowMinutes)],['Bedtime deviation',d.bedtimeDeviationMinutes,'min'],['Wake deviation',d.wakeDeviationMinutes,'min'],['Time in bed target',duration(s.opportunity)],['Possible bedtime',d.opportunityBedtime],['Cutoff at that bedtime',d.opportunityCutoff],['Recorded doses · 48 h',d.events48h]]);
-        note(body,'Timing uses up to 14 wake dates. The estimate uses a '+fmt(s.halfLifeHours)+' h half-life and only known doses. No safe dose is implied.');
+        heading(body,'Caffeine estimates');
+        facts(body,[['Suggested cutoff',timing.cutoffAt?stamp(timing.cutoffAt):cutoff],['Timing status',timing.status?label(timing.status):null],
+          ['Usual bedtime',timing.usualBedtime],['Reference dose',timing.doseMg,'mg'],['Recorded doses · 48 h',d.events48h],
+          ['Estimated doses',d.estimatedEvents],['Estimated times',timing.estimatedTimes],['Remaining range',range],
+          ['At next bedtime',d.bedtimeMg,'mg'],['Bedtime range',mgRange(d.bedtimeLowMg,d.bedtimeHighMg)],['Half-life',s.halfLifeHours,'h']]);
+        note(body,'Estimates use logged intake. The range varies the dose and half-life. Timing uses up to 14 wake dates.');
+        heading(body,'Sleep opportunity');
+        facts(body,[['Bedtime goal',s.bedtime],['Wake goal',s.wakeTime],['Goal window',duration(d.goalWindowMinutes)],['Bedtime deviation',d.bedtimeDeviationMinutes,'min'],['Wake deviation',d.wakeDeviationMinutes,'min'],['Time in bed target',duration(s.opportunity)],['Possible bedtime',d.opportunityBedtime],['Cutoff at that bedtime',d.opportunityCutoff]]);
       }else if(k==='baseline'){
         heading(body,'Recovery · '+fmt(d.recovery));
         for(const [title,b,u] of [['HRV · RMSSD',d.hrvBaseline,'ms'],['Resting heart rate',d.restingBaseline,'bpm'],['Skin temperature',d.skinBaseline,'°C']]){
@@ -753,7 +774,9 @@ const script=String.raw`(function view(){
   }
   function snapshotCard(el,d){
     hero(el,'Sleep records',array(d.nights).length,'Up to 29 wake dates');
-    tiles(el,[['Known doses · 48 h',array(d.events).length],['Sessions · 7 days',d.sources?.exercise==='no records'||array(d.training).length?array(d.training).length:null],['Check-ins',array(d.checkIns).length]]);
+    tiles(el,[['Logged doses · 48 h',array(d.events).length],['Estimated doses',array(d.events).filter(r=>r.estimated).length],['Sessions · 7 days',d.sources?.exercise==='no records'||array(d.training).length?array(d.training).length:null],['Check-ins',array(d.checkIns).length]]);
+    const free=array(d.caffeineFreeDates);
+    if(free.length)note(el,'Caffeine-free confirmations · '+free.map(date=>day(date,true)).join(', ')+'. Today is provisional.');
     for(const r of array(d.checkIns).slice().reverse())ratings(fold(el,day(r.date,true),'Check-in'),r);
     note(el,'Normalized inputs only. This request saves no report.');audit(el,d);
   }
@@ -835,12 +858,14 @@ const script=String.raw`(function view(){
   }
   function caffeineCard(el,d){
     const rows=array(d.rows);
-    if(!rows.length)empty(el,'confirmed doses');
+    if(!rows.length)empty(el,'caffeine entries');
     else {
-      hero(el,'Known caffeine on this page',withUnit(sum(rows.map(r=>r.mg)),'mg'),rows.length+' entries');
-      chart(el,rows,r=>r.mg,n=>withUnit(n,'mg'),(b,r)=>pair(b,'Source',r.source),sampleOptions);
+      hero(el,'Logged on this page',withUnit(sum(rows.map(r=>r.mg)),'mg'),rows.length+(rows.length===1?' entry':' entries')+(rows.some(r=>r.estimated)?' · Includes estimates':''));
+      chart(el,rows,r=>r.mg,n=>withUnit(n,'mg'),(b,r)=>{
+        facts(b,[['Source',r.doseSource||r.source],['Amount',r.estimated?'Estimated':null],['Range',mgRange(r.lowMg,r.highMg)],['Time',r.timeEstimated?'Estimated':null]]);
+      },sampleOptions);
     }
-    note(el,'Only explicit amounts count. Check the time and source before logging a drink again.');inputs(el,d);
+    note(el,'Check the time and source before logging a drink again.');inputs(el,d);
   }
   function ratings(el,r){
     for(const k of ['fatigue','soreness','stress','sleep_quality'])if(finite(r[k]))pair(el,label(k),r[k]+' / 5');
@@ -854,7 +879,12 @@ const script=String.raw`(function view(){
     if(kind==='effort')hero(el,'Workout effort',fmt(r.rpe)+' / 10',stamp(r.start));
     note(el,(d.unchanged?'Already saved':'Saved on phone')+' · '+d.savedTo);
   }
+  ${caffeineCards}
+  ${bedtimeCards}
   const views={
+    ...caffeineViews,
+    get_bedtime_forecast:['Bedtime forecast',bedtimeView],
+    get_prediction_accuracy:['Bedtime prediction accuracy',accuracyView],
     get_wellness_snapshot:['Wellness inputs',snapshotCard],
     compute_wellness_report:['Wellness report',wellnessCard],
     get_wellness_report:['Saved wellness report',wellnessCard],
@@ -970,17 +1000,18 @@ const script=String.raw`(function view(){
     get_meal_diary:['Meal diary',diary],
     get_meal_preview:['Meal preview',(e,d)=>{
       if(d.saved!==false)return note(e,'No preview available.');
-      heading(e,(d.food_name||'Meal')+' · '+word(d.meal_type));food(e,d);mealExtras(e,d);
+      heading(e,(d.food_name||'Meal')+' · '+word(d.meal_type)+(d.time?' · '+clock(d.time):''));food(e,d);mealExtras(e,d);
+      if(d.caffeine_note)note(e,d.caffeine_note);
       note(e,'Nothing saved. Check the serving and estimates before logging this meal.');
     }],
     log_nutrition:['Meal receipt',(e,d)=>{
       if(!d.recordId)return note(e,'Save not confirmed. Check your diary before retrying.');
-      add(e,'p',d.meal?.food_name||'Meal saved','meal-title');
+      add(e,'p',(d.meal?.food_name||'Meal saved')+(d.meal?.time?' · '+clock(d.meal.time):''),'meal-title');
       if(d.meal){food(e,d.meal);mealExtras(e,d.meal);}
       note(e,'Samsung Health import is unconfirmed. Check Food on the meal date before adding it again.');
       if(d.totals){
         const daily=fold(e,'Updated daily totals');
-        macroFacts(daily,d.totals);mealExtras(daily,d.totals,d.incomplete,d.entryCount);
+        macroFacts(daily,d.totals);mealExtras(daily,{...d.totals,caffeine_estimated:d.meal?.caffeine_estimated},d.incomplete,d.entryCount);
         nutrients(daily,d.totals,d.incomplete,d.entryCount);
         if(Object.keys(d.incomplete||{}).length)note(daily,'Some entries lack nutrient values. Totals include recorded amounts only.');
       }
@@ -997,19 +1028,22 @@ const script=String.raw`(function view(){
     const box=document.createElement('div');
     const [title,draw]=Object.hasOwn(views,d.tool)?views[d.tool]:['HealthBridge',e=>note(e,'No view for this result.')];
     const name=d.tool;
-    const source=d.source||(/wellness|caffeine|daily_check_in|workout_rpe|light_exposure|daily_summary|weekly_summary|metric_availability/.test(name)?'HealthBridge':/meal|macro|^log_|^delete_|hrv|resting_heart|respiratory/.test(name)?'Health Connect':'Samsung Health');
+    const source=d.source||(/wellness|caffeine|beverage|circadian|prediction_accuracy|bedtime|daily_check_in|workout_rpe|light_exposure|daily_summary|weekly_summary|metric_availability/.test(name)?'HealthBridge':/meal|macro|^log_|^delete_|hrv|resting_heart|respiratory/.test(name)?'Health Connect':'Samsung Health');
     try{
       const [tone,symbol]=category(name);
       main.dataset.tone=tone;main.dataset.tool=name;
       const mast=add(box,'header'),mark=add(mast,'span',null,'mark');
-      icon(mark,name==='log_nutrition'&&d.recordId&&!d.error?'check':symbol);
+      const mealSaved=name==='log_nutrition'&&d.recordId&&!d.error;
+      icon(mark,mealSaved||(!d.error&&d.saved===true&&['save_beverage_profile','log_caffeine_free_day'].includes(name))?'check':symbol);
       const heading=add(mast,'div');
-      add(heading,'h1',name==='log_nutrition'&&d.recordId&&!d.error?'Meal saved':title);
+      add(heading,'h1',mealSaved?(d.alreadySaved?'Meal already saved':'Meal saved'):title);
       const nights=array(d.sleep?.records).map(r=>iso(r.wakeTime)).filter(v=>day(v)).sort();
       const first=d.date||d.previous?.startDate||d.startDate||nights[0];
       const last=d.date||d.endDate||nights.at(-1);
       const range=first&&last&&first!==last?day(first,iso(first).slice(0,4)!==iso(last).slice(0,4))+' – '+day(last,true):day(first,true);
-      if(range)add(heading,'p',range,'muted');
+      // The query window is lookback history, not the date of a cutoff, simulation or saved recipe.
+      const useRange=!(name==='get_prediction_accuracy'&&d.prospective)&&!['get_beverage_profiles','get_caffeine_window','get_caffeine_remaining','simulate_caffeine_intake','get_caffeine_timeline','get_circadian_schedule','get_caffeine_data_quality'].includes(name);
+      if(range&&useRange)add(heading,'p',(name==='get_bedtime_forecast'?'Night of ':'')+range,'muted');
       const view=d.error?d:inZone(d);
       if(d.error)note(box,d.error.message||'This data could not be retrieved.','notice');
       else {
@@ -1022,7 +1056,7 @@ const script=String.raw`(function view(){
       const footer=add(box,'footer'),by=add(footer,'span');
       icon(by,'bridge');add(by,'span','HealthBridge');
       const attribution=name==='get_meal_preview'?'Preview':source==='HealthBridge'?'':source;
-      const context=[attribution,d.timeZone].filter(Boolean);
+      const context=[attribution,d.timeZone||(name==='get_bedtime_forecast'?d.zone:null)].filter(Boolean);
       if(context.length)add(footer,'small',context.join(' · '));
     }catch{
       const message=note(box,'Some details could not be displayed. Try a shorter period or check the text response.');
@@ -1081,7 +1115,7 @@ const script=String.raw`(function view(){
       if(method==='ui/notifications/host-context-changed')hostAppearance(params);
       if(method==='ui/notifications/tool-result')receive(params);
     });
-    notify('ui/initialize',{appInfo:{name:'HealthBridge',version:'4.2.1'},appCapabilities:{},protocolVersion:'2026-01-26'},1);
+    notify('ui/initialize',{appInfo:{name:'HealthBridge',version:'4.4.0'},appCapabilities:{},protocolVersion:'2026-01-26'},1);
   }
   function fromHost(value){
     if(!value)return;

@@ -13,6 +13,8 @@ import androidx.health.connect.client.units.Energy
 import androidx.health.connect.client.units.Mass
 import java.time.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 
 internal val mealCodes = mapOf(
@@ -34,16 +36,20 @@ internal suspend fun afterInsert(recordId: String, refresh: suspend () -> JsonOb
 
 internal fun nutritionRecord(at: ZonedDateTime, mealType: String, food: String, calories: Double,
                              protein: Double, carbs: Double, fat: Double,
-                             fiberGrams: Double? = null, sodiumMg: Double? = null): NutritionRecord {
+                             fiberGrams: Double? = null, sodiumMg: Double? = null,
+                             caffeineMg: Double? = null, clientId: String? = null): NutritionRecord {
     val start = at.toInstant()
     val end = start.plusSeconds(1)
     return NutritionRecord(
         startTime = start, endTime = end, startZoneOffset = at.offset, endZoneOffset = at.zone.rules.getOffset(end),
-        metadata = Metadata.manualEntry(), name = food, mealType = mealCodes.getValue(mealType),
+        metadata = clientId?.let { Metadata.manualEntry(clientRecordId = it, clientRecordVersion = 1L) }
+            ?: Metadata.manualEntry(),
+        name = food, mealType = mealCodes.getValue(mealType),
         energy = Energy.kilocalories(calories), protein = Mass.grams(protein),
         totalCarbohydrate = Mass.grams(carbs), totalFat = Mass.grams(fat),
         dietaryFiber = fiberGrams?.let { Mass.grams(it) },
-        sodium = sodiumMg?.let { Mass.milligrams(it) }
+        sodium = sodiumMg?.let { Mass.milligrams(it) },
+        caffeine = caffeineMg?.let { Mass.milligrams(it) }
     )
 }
 
@@ -117,21 +123,48 @@ internal class HealthConnectNutritionManager(
 
     suspend fun trends(q:Command.Window)=intake(q,trends=true)
 
+    private val mealWrites = Mutex()
+
     suspend fun logNutrition(mealType: String, foodName: String, calories: Double, proteinGrams: Double,
                              carbsGrams: Double, fatGrams: Double, dateStr: String?,
                              beforeWrite: () -> Unit = {}, fiberGrams: Double? = null,
-                             sodiumMg: Double? = null) = withContext(Dispatchers.IO) {
+                             sodiumMg: Double? = null, dose: MealCaffeine? = null,
+                             consumedAt: ZonedDateTime? = null, identity: String? = null,
+                             approximateTime: Boolean = true) = withContext(Dispatchers.IO) {
         requireAccess(write)
-        val at = mealTime(dateStr, ZonedDateTime.now())
-        val record = nutritionRecord(at, mealType, foodName, calories, proteinGrams, carbsGrams, fatGrams, fiberGrams, sodiumMg)
-        ensureActive()
-        beforeWrite()
-        val id = client.insertRecords(listOf(record)).recordIdsList.single()
-        val receipt=afterInsert(id) {
-            val date=at.toLocalDate()
-            intake(Command.Window("get_meal_diary",date,date),at.zone)
+        val at = consumedAt ?: mealTime(dateStr, ZonedDateTime.now())
+        val date = at.toLocalDate()
+        val clientId = identity?.let { mealClientId(it, dose, approximateTime) }
+        val record = nutritionRecord(at, mealType, foodName, calories, proteinGrams, carbsGrams,
+            fatGrams, fiberGrams, sodiumMg, dose?.mg, clientId)
+        mealWrites.withLock {
+            // Match a retry even after a profile change. Health Connect also enforces
+            // clientRecordId + version atomically if a write returns without its response.
+            // The source suffix can change when a saved recipe changes. Require an
+            // authoritative read and match the stable prefix around local midnight.
+            val prior = if (identity == null) null else {
+                records(date.minusDays(1), at.zone, date.plusDays(1)).firstOrNull {
+                    it.metadata.dataOrigin.packageName == packageName &&
+                        it.metadata.clientRecordId?.startsWith("$identity.") == true
+                }
+            }
+            if (prior != null && !prior.sameMeal(record, approximateTime)) {
+                throw BridgeFailure("MEAL_CONFLICT", "An entry already exists with different details. Check get_meal_diary. No change was made.")
+            }
+            ensureActive()
+            beforeWrite()
+            val id = prior?.metadata?.id ?: client.insertRecords(listOf(record)).recordIdsList.singleOrNull()
+                ?: throw BridgeFailure("CHECK_MEAL", "Check get_meal_diary before retrying. The write did not return one ID.")
+            val savedTime = prior?.startTime ?: record.startTime
+            val savedDay = savedTime.atZone(at.zone).toLocalDate()
+            val receipt = afterInsert(id) { intake(Command.Window("get_meal_diary", savedDay, savedDay), at.zone) }
+            buildJsonObject {
+                receipt.forEach { (key, value) -> put(key, value) }
+                put("date",savedDay.toString())
+                put("time",savedTime.toString())
+                if (prior != null) put("alreadySaved",true)
+            }
         }
-        JsonObject(receipt + ("date" to JsonPrimitive(at.toLocalDate().toString())))
     }
 
     suspend fun getNutritionForDate(dateStr:String,preserveGaps:Boolean=true,mealType:String?=null) = withContext(Dispatchers.IO) {

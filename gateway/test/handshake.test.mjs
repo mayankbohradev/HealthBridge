@@ -2,6 +2,23 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {runInNewContext} from 'node:vm';
 import {html} from '../src/widget.mjs';
+import {card,describe} from '../src/cards.mjs';
+
+test('Forecasts and prediction history use the new read-only widget',()=>{
+  const forecast=describe({name:'get_bedtime_forecast'});
+  const history=describe({name:'get_prediction_accuracy'});
+  assert.equal(card.uri,'ui://healthbridge/one-ui-summary-7.html');
+  for(const descriptor of [forecast,history]){
+    assert.equal(descriptor.annotations.readOnlyHint,true);
+    assert.deepEqual(descriptor.securitySchemes[0].scopes,['health:read']);
+    assert.equal(descriptor._meta.ui.resourceUri,card.uri);
+    assert.equal(descriptor._meta['openai/outputTemplate'],card.uri);
+    const fields=descriptor.outputSchema.properties.prospective.properties.stages.items.properties;
+    for(const key of ['hits','within30Pct','previewHits','previewWithin30Pct','targetPct','promoted'])assert.ok(fields[key]);
+  }
+  assert.ok(forecast.outputSchema.properties.personalizedBedtime);
+  assert.ok(history.outputSchema.properties.classifiedBacktest.properties.candidates.properties.wake);
+});
 
 test('MCP Apps handshake survives structured clone with strict notification shape',()=>{
   const posted=[],handlers={};

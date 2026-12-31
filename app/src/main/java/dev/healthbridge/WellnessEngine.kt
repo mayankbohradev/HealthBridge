@@ -4,7 +4,7 @@ import java.time.*
 import kotlinx.serialization.json.*
 import kotlin.math.*
 
-internal const val algorithm="healthbridge-1.0.0"
+internal const val algorithm="healthbridge-1.1.0"
 internal fun canonicalJson(v:JsonElement):JsonElement=when(v){
     is JsonObject -> JsonObject(v.toSortedMap().mapValues{ canonicalJson(it.value) })
     is JsonArray -> JsonArray(v.map(::canonicalJson))
@@ -86,11 +86,8 @@ internal fun wellnessReport(snapshot:JsonObject):JsonObject {
     fun deviation(k:String,goal:LocalTime?)=goal?.let{
         median(recent.mapNotNull{r->r.str(k)?.let{v->minuteGap(OffsetDateTime.parse(v).atZoneSameInstant(zone).toLocalTime(),goal)}})?.let(::round2)
     }
-    val doses=snapshot.objects("events").mapNotNull{
-        val elapsed=Duration.between(Instant.parse(it.str("time")),at)
-        if(elapsed.isNegative || elapsed>Duration.ofHours(48)) null
-        else it.num("mg")?.let{mg->mg*StrictMath.pow(2.0,-elapsed.toMillis()/3600000.0/settings.num("halfLifeHours")!!)}
-    }
+    val window=caffeineInsights("get_caffeine_window",snapshot,JsonObject(emptyMap()))
+    val exposure=caffeineInsights("get_caffeine_remaining",snapshot,JsonObject(emptyMap()))
     val training=period(snapshot.objects("training"),7)
     val hash=inputHash(snapshot)
     return buildJsonObject {
@@ -106,9 +103,12 @@ internal fun wellnessReport(snapshot:JsonObject):JsonObject {
         put("bedtimeDeviationMinutes",deviation("bedtime",bed));put("wakeDeviationMinutes",deviation("wakeTime",wake))
         put("timingNights",recent.size)
         if(bed!=null && wake!=null)put("goalWindowMinutes",Math.floorMod(wake.toSecondOfDay()-bed.toSecondOfDay(),86400)/60)
-        put("cutoff",bed?.minusHours(cutoff)?.toString());put("opportunityBedtime",proposed?.toString())
+        put("cutoff",window.str("cutoff"));put("caffeineWindow",window)
+        put("opportunityBedtime",proposed?.toString())
         put("opportunityCutoff",proposed?.minusHours(cutoff)?.toString())
-        put("events48h",doses.size);if(doses.isNotEmpty())put("remainingMg",round2(doses.sum()))
+        put("events48h",exposure.num("events48h")?.toInt()?:0)
+        for(key in listOf("remainingMg","lowMg","highMg","bedtimeMg","bedtimeLowMg","bedtimeHighMg","estimatedEvents"))
+            exposure[key]?.takeUnless{it==JsonNull}?.let{put(key,it)}
         put("hrvBaseline",hrv);put("restingBaseline",resting);put("skinBaseline",temp)
         put("recovery",when {
             hrv.num("delta")==null || resting.num("delta")==null -> "insufficient"

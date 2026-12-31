@@ -99,10 +99,11 @@ private fun Definition.forAgent(agent: Agent): Definition {
     if (!agent.requiresMealNutrients || (name != "log_nutrition" && name != "get_meal_preview")) return this
     val saving = name == "log_nutrition"
     val instructions = if (saving) {
-        "Save one requested meal to Health Connect only. Check get_meal_diary before retrying. " +
-        "$nutrientInstructions Return receipt and totals."
+        "Log a requested meal or drink in Health Connect. Include fiber_g and sodium_mg. Label and confirm estimates unless already approved. " +
+        "Use consumed_at and known caffeine_mg or beverage_profile when available. Caffeine is automatic. Never add log_caffeine_event for the same drink. " +
+        "Use the same entry_id and check get_meal_diary before retrying."
     } else {
-        "Preview without saving. Show portion, calories and macros. For previews, fiber_g (g) and sodium_mg (mg) " +
+        "Preview a meal or drink without saving. Show automatic caffeine estimates, portion, calories and macros. For previews, fiber_g (g) and sodium_mg (mg) " +
         "are optional. Leave unknown values out. When preparing a log, include both for the whole serving " +
         "using labels or estimates based on ingredients, portions and salt. Label estimates and confirm " +
         "them before saving unless already approved."

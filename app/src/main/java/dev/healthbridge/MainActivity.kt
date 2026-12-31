@@ -283,6 +283,8 @@ class MainActivity : ComponentActivity() {
                         catch (_: ActivityNotFoundException) { startActivity(Intent(Settings.ACTION_SETTINGS)) }
                     }) { Text("Health Connect settings") }
                 }
+                BedtimeSettingsPanel(app) { BedtimeSummary(app) }
+                CaffeinePanel(app)
                 Panel("Recent requests") {
                     if (entries.isEmpty()) Text("Your last 10 tool calls will appear here.", color = slate, fontSize = 14.sp)
                     entries.forEach { item ->
@@ -295,7 +297,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 Panel("About") {
-                    ActionRow("Privacy and permissions","HealthBridge 3.0") {
+                    ActionRow("Privacy and permissions","HealthBridge "+BuildConfig.VERSION_NAME) {
                         startActivity(Intent(this@MainActivity, PrivacyActivity::class.java))
                     }
                     HorizontalDivider(color=mist)
@@ -342,7 +344,7 @@ class PrivacyActivity : ComponentActivity() {
                         Spacer(Modifier.height(6.dp))
                         Text("Samsung Health supplies read-only activity, sleep, body measurements and vital signs. Samsung nutrition access is read-only. Meal lists and totals come from Health Connect.")
                         Spacer(Modifier.height(14.dp))
-                        Text("Optional Health Connect reads provide HRV, resting pulse and breathing rate. Caffeine comes from nutrition or approved manual logs. HealthBridge stores approved wellness logs and calculated reports encrypted on this device. Connected agents can retrieve them.")
+                        Text("Optional Health Connect reads provide HRV, resting pulse and breathing rate. HealthBridge can estimate caffeine and save it in the meal. Saved beverage profiles and caffeine-free days require approval. HealthBridge stores approved wellness logs and calculated reports encrypted on this device. Connected agents can retrieve them.")
                         Text("Health Connect write access lets a connected client add meals and remove entries this app wrote. Optional background access lets it read granted data while the dashboard is closed.")
                         Spacer(Modifier.height(14.dp))
                         Text("The optional encrypted tunnel connects to your Cloudflare gateway. Cloudflare terminates TLS and processes requests and results. The gateway stores OAuth credentials and grants, without saving health records. Connected AI providers may retain data.")

@@ -47,5 +47,5 @@ document.querySelectorAll('nav button').forEach((button,i)=>button.onclick=()=>{
 });
 select.value="get_sleep_analysis";select.onchange();
 </script>`;
-if(names.length!==58)throw Error('Expected 58 examples');
+if(names.length!==71)throw Error('Expected 71 examples');
 writeFileSync(process.argv[2],html.replace('<body>','<body>'+header).replace('</body>',script+'</body>'));

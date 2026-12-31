@@ -14,7 +14,8 @@ internal sealed interface Command {
     data class Query(val tool: String, val count: Int) : Command
     data class Log(val type: String, val name: String, val calories: Double, val protein: Double,
                    val carbs: Double, val fat: Double, val date: String?,
-                   val fiberGrams: Double? = null, val sodiumMg: Double? = null) : Command
+                   val fiberGrams: Double? = null, val sodiumMg: Double? = null,
+                   val drink: MealDrink = MealDrink()) : Command
     data class Delete(val id: String) : Command
 }
 
@@ -46,7 +47,7 @@ private val original = listOf(
     countTool("get_workouts", "Recent exercise sessions with start, duration, distance, kcal and heart rate. Pass start unchanged to get_workout_details or get_workout_route.", "days", 14, 90),
     countTool("get_body_composition", "Latest body composition readings with timestamps, weight, muscle, fat, basal metabolic rate, BMI and total body water when available.", "limit", 5, 100),
     countTool("get_vitals_snapshot", "Recent heart rate and blood oxygen statistics (mean, range, sample count and latest reading time) plus Samsung daily Energy Scores.", "hours", 24, 720),
-    Definition("log_nutrition", "Save one explicitly requested meal to Health Connect only. Never write to Samsung Health. Confirm estimated portions and macros first. Supply kcal and grams for the whole serving. Include fiber_g (dietary fibre) and sodium_mg from a label or confirmed estimate when known. Omit unknown amounts. Return the receipt and refreshed totals. Check get_meal_diary before retrying an uncertain write.",
+    Definition("log_nutrition", "Save a requested meal or beverage to Health Connect only. Confirm estimated portions and macros. Include fiber_g, sodium_mg, caffeine_mg and consumed_at when known. Omit unknowns. Caffeine is automatic for recognized drinks. Never add a second caffeine event. Reuse entry_id on retries and check get_meal_diary.",
         ToolSchema(properties = buildJsonObject {
             putJsonObject("meal_type") {
                 put("type", "string")
@@ -62,6 +63,7 @@ private val original = listOf(
             )) putJsonObject(key) {
                 put("type","number"); put("minimum",0); put("maximum",100000); put("description",description)
             }
+            drinkProperties()
             put("date", buildJsonObject {
                 dayProperty.forEach { (k,v) -> put(k, v) }
                 putJsonArray("type") { add("string"); add("null") }
@@ -114,7 +116,8 @@ internal fun parseCall(name: String, args: JsonObject, now: ZonedDateTime): Comm
             val food = string("food_name")
             require(food.length <= 300) { "Food name is too long." }
             Command.Log(type, food, amount("calories"), amount("protein_g"), amount("carbs_g"), amount("fat_g"), date,
-                args["fiber_g"]?.let { amount("fiber_g") }, args["sodium_mg"]?.let { amount("sodium_mg") })
+                args["fiber_g"]?.let { amount("fiber_g") }, args["sodium_mg"]?.let { amount("sodium_mg") },
+                parseMealDrink(args, now, date, ::string, ::amount))
         }
         "delete_nutrition_log" -> Command.Delete(string("record_id"))
         else -> {

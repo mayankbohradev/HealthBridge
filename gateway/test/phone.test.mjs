@@ -48,7 +48,7 @@ test('authenticated MCP, REST, Google-style discovery, reconnect and OAuth PKCE'
   const list=await (await rpc('resources/list')).json();
   const tpl=list.result.resources[0];
   assert.equal(tpl.mimeType,'text/html;profile=mcp-app');
-  assert.equal(tpl.uri,'ui://healthbridge/one-ui-summary-5.html');
+  assert.equal(tpl.uri,'ui://healthbridge/one-ui-summary-7.html');
   const read=await (await rpc('resources/read',{uri:tpl.uri})).json();
   assert.match(read.result.contents[0].text,/ui\/notifications\/tool-result/);
   const script=read.result.contents[0].text.split('<script>')[1].split('</script>')[0];
@@ -72,7 +72,7 @@ test('authenticated MCP, REST, Google-style discovery, reconnect and OAuth PKCE'
   assert.equal(meta.outputSchema.type,'object');
   assert.equal(meta.annotations.readOnlyHint,true);
   const started=await (await rpc('initialize',{protocolVersion:'2025-11-25'})).json();
-  assert.equal(started.result.serverInfo.version,'4.2');
+  assert.equal(started.result.serverInfo.version,'4.4');
   assert.match(started.result.instructions,/Health Connect only/);
   assert.equal((await (await rpc('tools/list')).json()).result.tools.length,6);
   assert.equal((await call('get_daily_summary')).status,200);
@@ -123,7 +123,7 @@ test('authenticated MCP, REST, Google-style discovery, reconnect and OAuth PKCE'
   const {access_token}=await exchange.json();
   const oauthHeaders={...headers,authorization:'Bearer '+access_token};
   assert.equal((await rpc('tools/list',{},oauthHeaders)).status,200);
-  for(const name of ['log_nutrition','log_caffeine_event','log_workout_rpe','log_daily_check_in'])
+  for(const name of ['log_nutrition','log_caffeine_event','log_workout_rpe','log_daily_check_in','log_caffeine_free_day','save_beverage_profile'])
     assert.equal((await rpc('tools/call',{name,arguments:{}},oauthHeaders)).status,403);
   assert.equal((await (await rpc('tools/list',{},oauthHeaders)).json()).result.tools.length,4);
   const mealTool=(await (await rpc('tools/list',{},oauthHeaders)).json()).result.tools.find(t=>t.name==='get_meal');
@@ -146,14 +146,22 @@ test('authenticated MCP, REST, Google-style discovery, reconnect and OAuth PKCE'
     assert.equal(actions.length,allow?6:4);
     upgraded=true;
     const full=(await (await rpc('tools/list',{},auth)).json()).result.tools;
-    assert.equal(full.length,allow?58:53);
+    assert.equal(full.length,allow?71:64);
+    const sim=full.find(t=>t.name==='simulate_caffeine_intake');
+    assert.equal(sim.annotations.readOnlyHint,true);
+    assert.deepEqual(sim.securitySchemes[0].scopes,['health:read']);
+    for(const tool of ['save_beverage_profile','log_caffeine_free_day']){
+      const action=full.find(t=>t.name===tool);
+      if(allow)assert.equal(action.annotations.readOnlyHint,false);
+      else assert.equal(action,undefined);
+    }
     const week=full.find(t=>t.name==='get_weekly_summary');
     assert.equal(week.annotations.readOnlyHint,true);
     assert.equal(week.outputSchema.properties.nutrition.properties.totals.type,'object');
     const compute=full.find(t=>t.name==='compute_wellness_report');
     assert.equal(compute.annotations.readOnlyHint,true);
     assert.deepEqual(compute.securitySchemes[0].scopes,['health:read']);
-    assert.equal(full.filter(t=>!t.annotations.readOnlyHint).length,allow?5:0);
+    assert.equal(full.filter(t=>!t.annotations.readOnlyHint).length,allow?7:0);
     assert.ok(full.every(t=>t._meta.ui.resourceUri===tpl.uri));
     upgraded=false;
     const insert=await rpc('tools/call',{name:'log_nutrition',arguments:{food_name:'Example'}},auth);

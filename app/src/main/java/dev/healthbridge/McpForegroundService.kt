@@ -64,6 +64,7 @@ class McpForegroundService : Service() {
                 app.serverLock.withLock {
                     coroutineScope {
                         launch { PhoneTunnel(app).run() }
+                        launch(Dispatchers.IO) { app.bedtime.run() }
                         combine(app.wifi, app.token, app.remote.lan) { ip, key, lan ->
                             (if (lan) ip else null) to key
                         }.distinctUntilChanged().collectLatest { (ip, _) -> serve(ip) }

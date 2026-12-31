@@ -45,7 +45,7 @@ internal val catalog = linkedMapOf(
     "get_activity_trends" to "Daily step count, active minutes, active energy, total energy and distance side by side. Use for multi-metric weekly or monthly trends.",
     "get_workout_summary" to "Group workouts by sport for the selected period. Return session counts, duration, measured distance and calories for a training breakdown.",
     "get_sleep_trends" to "Compare nights by wake date with recorded sleep duration, score and stage minutes. Use for weekly sleep patterns and scores.",
-    "get_meal_preview" to "Preview a proposed meal without saving it. Show serving, kcal, macros, dietary fibre (fiber_g) and sodium (sodium_mg) when supplied. Omit unknown values. Confirm estimates with the user before calling log_nutrition."
+    "get_meal_preview" to "Preview a meal or drink without saving. Check caffeine source, estimated range and time. Include serving, kcal, macros, fiber_g and sodium_mg when known. Confirm estimates before log_nutrition."
 )
 
 private fun field(kind: String, text: String) = buildJsonObject {
@@ -85,7 +85,9 @@ internal fun extraTools(meal: ToolSchema) = catalog.map { (name, description) ->
             }
         }
     }
-    Definition(name,description,if (name=="get_meal_preview") meal else ToolSchema(
+    Definition(name,description,if (name=="get_meal_preview") ToolSchema(
+        properties=JsonObject(meal.properties.orEmpty() - "entry_id"), required=meal.required
+    ) else ToolSchema(
         properties=props, required=if(needsStart) listOf("start") else null))
 }
 

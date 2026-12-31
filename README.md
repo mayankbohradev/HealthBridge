@@ -3,13 +3,13 @@
 **Ask ChatGPT or Claude about your Samsung Health records.**
 Check your sleep and workouts, or preview a meal before you save it to Health Connect.
 
-[Preview all 58 cards](#preview-the-cards) · [Install on Android](#prepare-the-phone) · [Connect ChatGPT](#chatgpt) · [Connect Claude](#claude)
+[Preview all 71 cards](#preview-the-cards) · [Install on Android](#prepare-the-phone) · [Connect ChatGPT](#chatgpt) · [Connect Claude](#claude)
 
 ![Android access controls beside a seven-day sleep chart and a daily summary with activity and meal totals.](docs/images/overview.png)
 
 Your Android phone runs a Model Context Protocol (MCP) server.
 You control which clients can read records or save meals.
-HealthBridge has **53 read tools** and **5 actions**.
+HealthBridge has **64 read tools** and **7 actions**.
 
 Clients that support MCP Apps show interactive cards.
 Other clients get structured data.
@@ -43,7 +43,7 @@ For distribution, follow the [Samsung approval process](https://developer.samsun
 
 | Purpose | Requirements | Procedure |
 | --- | --- | --- |
-| Examine all 58 cards with sample data | Node.js 24 | [Preview the cards](#preview-the-cards) |
+| Examine all 71 cards with sample data | Node.js 24 | [Preview the cards](#preview-the-cards) |
 | Use a local client on the phone or a computer | Android phone and development tools | [Prepare the phone](#prepare-the-phone), then [build the app](#build-the-app) |
 | Use ChatGPT, Claude, or another remote client | Android phone, development tools, Cloudflare account, and client account | [Prepare the phone](#prepare-the-phone), then [prepare the gateway](#prepare-the-gateway) |
 
@@ -410,7 +410,7 @@ A new code cancels the previous code.
 ### Check the connection
 
 1. Ask the client to list the HealthBridge tools without a tool call.
-2. For a remote read-only connection, check for 53 tools.
+2. For a remote read-only connection, check for 64 tools.
 3. To test a card without a health record, send the sample request below.
 
 > Use only `get_meal_preview` for one test lunch.
@@ -434,12 +434,12 @@ The agent can save a meal without a second request for approval.
 4. Check the requested access on the Worker page.
 5. Complete the OAuth procedure with a new code.
 6. Refresh the tool list.
-7. Check for 53 read tools and 5 actions.
+7. Check for 64 read tools and 7 actions.
 8. For a deletion or a wellness entry, open HealthBridge on the phone.
 9. Review the request within 32 seconds.
 10. Reject any unexpected request.
 
-The five actions are `log_nutrition`, `delete_nutrition_log`, `log_caffeine_event`, `log_daily_check_in`, and `log_workout_rpe`.
+The seven actions are `log_nutrition`, `delete_nutrition_log`, `log_caffeine_event`, `log_daily_check_in`, `log_workout_rpe`, `save_beverage_profile`, and `log_caffeine_free_day`.
 The phone controls **Share profile and GPS** and **Samsung food history** separately for each agent.
 Local HTTP clients cannot use those two permissions.
 
@@ -459,6 +459,117 @@ Open **Remote access → MCP tools** for the full list and inputs.
 The phone stores wellness reports and manual wellness entries in encrypted storage.
 The calculations support wellness use only.
 Do not use the results for diagnosis or treatment.
+
+### Track caffeine
+
+1. Enable read and write access to Health Connect nutrition.
+2. Ask your client to preview the meal or drink with `get_meal_preview`.
+3. Give the serving size and the time of consumption, if known.
+4. Check the amount and the source of the caffeine value.
+5. For a label value, give `caffeine_mg` for the full serving.
+6. For your own estimate, also set `caffeine_estimated` to `true`.
+7. Ask the client to save the meal once with `log_nutrition`.
+8. Use one `entry_id` for each serving. Use the same ID for each retry.
+9. Check `get_caffeine_events`. Do not log a second dose for the same drink.
+
+HealthBridge stores caffeine in the Health Connect nutrition record.
+It checks for caffeine when you use HealthBridge to save food or a drink.
+It does not change existing records or monitor other apps.
+An explicit amount has priority over a saved recipe.
+A matching recipe has priority over a standard estimate.
+Give `consumed_at` with the UTC offset for the actual time.
+Without this value, the app marks the time as approximate.
+An unknown amount stays unknown.
+For a mixture, supply the total caffeine or log each drink separately.
+
+| Task | Tool |
+| --- | --- |
+| Save a recipe and the amount per serving on the phone | `save_beverage_profile` |
+| Check saved recipes | `get_beverage_profiles` |
+| Confirm a day without caffeine | `log_caffeine_free_day` |
+| Check for missing or conflicting records | `get_caffeine_data_quality` |
+| Estimate a cutoff for one serving | `get_caffeine_window` |
+| Estimate the amount now and at bedtime | `get_caffeine_remaining` |
+| Examine estimated amounts over time | `get_caffeine_timeline` |
+| Test a dose without saving it | `simulate_caffeine_intake` |
+| Compare sleep times with your goals | `get_circadian_schedule` |
+| Compare intake with subsequent sleep | `get_caffeine_sleep_analysis` |
+| Check for patterns in your sleep records | `get_caffeine_sensitivity` |
+| Show the recorded forecast and the personalized preview | `get_bedtime_forecast` |
+| Compare past estimates and score saved forecasts | `get_prediction_accuracy` |
+
+Approve each recipe or caffeine-free entry on the phone.
+To correct a recipe, save it with the same name.
+For a full day without caffeine, confirm the date after midnight.
+A confirmation for today expires at midnight.
+Use `clear` to remove an incorrect confirmation.
+Missing days do not count as caffeine-free days.
+
+The timing model uses a bedtime goal and up to 14 recent sleep records.
+It needs at least 10 nights in 14 days to use the median bedtime.
+The default cutoff is nine hours before bedtime for 100 mg.
+Each doubling above 100 mg adds one model half-life to this interval.
+This rule is an estimate for planning.
+The model assumes immediate absorption and a five-hour half-life by default.
+The range shows the effect of different assumptions.
+It does not give a probability or a safe dose.
+
+The sleep comparison needs seven nights in each group.
+It cannot show that caffeine caused a change in sleep.
+The accuracy test uses up to 90 wake dates.
+It compares each prediction with the recorded bedtime within 30 minutes.
+Only earlier nights contribute to each prediction.
+This test does not measure caffeine clearance or predict an individual response.
+
+### Set up daily bedtime forecasts
+
+1. Give HealthBridge permission to read sleep data from Samsung Health.
+2. Start the MCP server in HealthBridge.
+3. Open **Bedtime** and turn on **Daily bedtime forecasts**.
+4. To include screen activity, select **Usage access**. Allow HealthBridge in Android Settings. Return to HealthBridge.
+5. To add a plan, select **Today’s sleep plan**. Enter local times, sleepiness or the Bedtime mode setting.
+6. Select **Save plan**. The plan applies to the next forecast on the same day.
+7. Keep the server on. Ask your connected assistant to show tonight’s bedtime forecast.
+8. After the next sleep sync, ask for prediction accuracy. Compare each time separately.
+
+The phone checks at 08:00, 14:00, 18:00, 21:00, 22:00 and 23:00 local time.
+If the service starts late, it records only the current time slot. It uses the actual issue time.
+A request to read the forecast cannot create or replace a saved forecast.
+
+The initial forecast combines the median bedtimes for 7 and 28 days.
+It needs 10 overnight sleeps in 28 days, including three in the last week.
+The model can join sleep periods with gaps of up to 30 minutes.
+It excludes daytime starts and requires at least three hours of overnight sleep.
+These limits can exclude valid short nights and shift work.
+
+The preview can use wake history, your next alarm, a sleep plan and recent phone activity.
+It can also use naps, estimated caffeine, evening meals, workouts and daily check-ins.
+Enter Bedtime mode yourself. The app does not read Samsung Modes.
+Android usage access is optional. HealthBridge processes up to two hours of activity on the phone.
+It discards app names and individual events. Connected clients can see the forecast and the factors that affected it.
+
+After seven scored nights for a time slot, the preview can correct a consistent timing error.
+The preview must get more hits with no increase in mean absolute error in each of two consecutive 14-night groups.
+Only then can it replace the initial method for that time slot. The same rule applies to a switch back.
+
+Scoring starts at 14:00 on the next day. A hit is within 30 minutes of the recorded sleep start.
+A missing record can remain pending for three days. Forecasts issued after sleep started do not count.
+The phone keeps encrypted records for up to 180 past nights. Turn off daily forecasts to stop collection.
+To revoke usage access, select **Usage access** and turn off HealthBridge in Android Settings.
+
+Historical tests use earlier sleep records. The comparison uses the same eligible nights for each method.
+The original 14-day test has a separate set of nights.
+Accuracy targets are goals. A later forecast does not move the caffeine cutoff.
+
+#### Compare the evening forecast with the next sleep
+
+Use `get_prediction_accuracy` with its default inputs in both reports.
+Read `prospective.eveningReport` in the evening and `prospective.previousEvening` the next day.
+These fields use the last saved forecast by 21:30 phone time. An earlier query uses only records available then.
+A positive `differenceMinutes` means sleep started later than predicted. A negative value means sleep started earlier.
+Use `within30` for the result. A provisional comparison does not change the saved score.
+If the morning comparison is pending, check again in the evening.
+Do not use a historical test row or a personalized preview in place of the saved forecast.
 
 ### Prevent duplicate meals
 

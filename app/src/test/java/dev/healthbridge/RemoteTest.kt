@@ -43,11 +43,11 @@ class RemoteTest {
             buildJsonObject { put("result", true) }
         })
         val list = buildJsonObject { put("op","list"); put("agent",grant) }
-        assertEquals(53, remote.route(list).getValue("tools").jsonArray.size)
+        assertEquals(64, remote.route(list).getValue("tools").jsonArray.size)
         assertEquals(401,remote.route(message("get_daily_summary",agent="other")).getValue("status").jsonPrimitive.int)
         assertEquals(403,remote.route(message("log_nutrition")).getValue("status").jsonPrimitive.int)
         assertEquals(403,remote.route(message("delete_nutrition_log")).getValue("status").jsonPrimitive.int)
-        for(tool in listOf("log_workout_rpe","log_caffeine_event","log_daily_check_in"))
+        for(tool in listOf("log_workout_rpe","log_caffeine_event","log_daily_check_in","save_beverage_profile","log_caffeine_free_day"))
             assertEquals(403,remote.route(message(tool)).getValue("status").jsonPrimitive.int)
         assertTrue(calls.isEmpty())
         remote.route(message("get_daily_summary"))
@@ -55,7 +55,7 @@ class RemoteTest {
         remote.route(message("get_meal"))
         assertEquals("get_meal",(calls.last() as Command.Window).tool)
         active = listOf(user.copy(write=true))
-        assertEquals(58, remote.route(list).getValue("tools").jsonArray.size)
+        assertEquals(71, remote.route(list).getValue("tools").jsonArray.size)
         assertEquals(403,remote.route(message("shell")).getValue("status").jsonPrimitive.int)
         active = emptyList()
         assertEquals(401,remote.route(list).getValue("status").jsonPrimitive.int)

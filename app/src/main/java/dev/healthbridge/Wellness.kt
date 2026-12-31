@@ -12,16 +12,22 @@ internal fun mergeDoses(nutrition:List<JsonObject>,manual:List<JsonObject>):List
     return (nutrition+manual.filter{key(it) !in existing})
         .sortedWith(compareBy({Instant.parse(it.str("time"))},{it.num("mg")},{it.str("source")}))
 }
-private suspend fun HealthConnectNutritionManager.caffeine(q:Command.Wellness,logs:JsonObject,from:Instant,
-    sources:MutableMap<String,JsonElement>):List<JsonObject> {
+internal suspend fun HealthConnectNutritionManager.caffeine(q:Command.Wellness,logs:JsonObject,from:Instant,
+    sources:MutableMap<String,JsonElement>, onLateMeal:(()->Unit)?=null):List<JsonObject> {
     val hc=section {
         val nutrition=records(from.atZone(q.zone).toLocalDate(),q.zone,q.last)
         buildJsonObject {
             putJsonArray("events") {
-                nutrition.filter{it.startTime>=from && it.startTime<q.end}.forEach { r ->
-                    val mg=r.caffeine?.inMilligrams
-                    if(mg!=null && mg.isFinite() && mg>0)addJsonObject {
-                        put("time",r.startTime.toString());put("mg",mg);put("source",r.metadata.dataOrigin.packageName)
+                uniqueFood(nutrition,BuildConfig.APPLICATION_ID).entries.forEach { item ->
+                    val r=item.record
+                    if(r.startTime<from || r.startTime>=q.end)return@forEach
+                    if(onLateMeal!=null && r.startTime>=q.last.atTime(20,0).atZone(q.zone).toInstant() &&
+                        r.mealFlag()?.endsWith("a")!=true && (r.energy?.inKilocalories?:0.0)>=100)onLateMeal()
+                    val dose=item.caffeineInfo() ?: return@forEach
+                    if(dose.mg.isFinite() && dose.mg>0)addJsonObject {
+                        put("time",r.startTime.toString());put("mg",dose.mg);put("source",r.metadata.dataOrigin.packageName)
+                        put("doseSource",dose.source);put("estimated",dose.estimated);put("timeEstimated",dose.timeEstimated)
+                        dose.lowMg?.let{put("lowMg",it)};dose.highMg?.let{put("highMg",it)}
                     }
                 }
             }
@@ -35,22 +41,37 @@ private suspend fun HealthConnectNutritionManager.caffeine(q:Command.Wellness,lo
     // A manually confirmed entry for exactly the same time and dose must not double a Nutrition record.
     return mergeDoses(doses,local)
 }
-private suspend fun BridgeApp.snapshot(q:Command.Wellness,logs:JsonObject):JsonObject {
+internal suspend fun BridgeApp.snapshot(q:Command.Wellness,logs:JsonObject):JsonObject {
     val sources=linkedMapOf<String,JsonElement>()
     val goals=samsung.goals(Command.Window("get_sleep_goals",q.last,q.last))
     fun goal(key:String):String?=(goals[key] as? JsonObject)?.str("value")
     val settings=wellnessSettings(q,goal("bedtime"),goal("wakeTime"))
     sources["bedtime"]=JsonPrimitive(if("bedtime" in q.args)"override" else if(settings.str("bedtime")!=null)"sleep goal" else "unavailable")
     sources["wakeTime"]=JsonPrimitive(if("wake_time" in q.args)"override" else if(settings.str("wakeTime")!=null)"sleep goal" else "unavailable")
-    val nights=nightly(q,sources)
-    val doses=connect.caffeine(q,logs,q.at.minus(Duration.ofHours(48)),sources)
-    val sessions=samsung.training(q.copy(first=q.last.minusDays(6)),logs)
+    val insight=q.tool in caffeineInsightNames
+    val timingOnly=q.tool=="get_prediction_accuracy" || q.tool=="get_circadian_schedule"
+    // The schedule needs sleep times only. Avoid 90 days of raw pulse and temperature data.
+    var classified:List<JsonObject>?=null
+    val nights=if(insight) {
+        val sleep=samsung.sleep(q.first,q.last.plusDays(1),q.zone)
+        // Preserve the original caffeine cutoff and historical comparator.
+        if(timingOnly)classified=classifiedSleeps(sleep.objects("records"),q.zone,q.at)
+        val selected=if(q.tool=="get_circadian_schedule")requireNotNull(classified)
+            else mainSleeps(sleep,q).map { nightRow(it,emptyMap(),false) }
+        sources["sleep"]=JsonPrimitive(sleep.stateOf(selected.size))
+        selected
+    } else nightly(q,sources)
+    val since=if(insight)q.first.minusDays(1).atStartOfDay(q.zone).toInstant() else q.at.minus(Duration.ofHours(48))
+    val doses=if(timingOnly)emptyList() else connect.caffeine(q,logs,since,sources)
+    val sessions=if(insight)JsonObject(emptyMap()) else samsung.training(q.copy(first=q.last.minusDays(6)),logs)
     val training=sessions.objects("rows")
-    sources["exercise"]=JsonPrimitive(sessions.stateOf(training.size))
+    if(!insight)sources["exercise"]=JsonPrimitive(sessions.stateOf(training.size))
     val data=buildJsonObject {
         put("zone",q.zone.id);put("asOf",q.at.toString());put("settings",settings)
+        classified?.let{put("classifiedNights",JsonArray(it))}
         put("nights",JsonArray(nights));put("training",JsonArray(training))
         put("events",JsonArray(doses));put("checkIns",JsonArray(checkIns(q,logs)))
+        if(!timingOnly)put("caffeineFreeDates",JsonArray(caffeineFreeDates(logs,q).map(::JsonPrimitive)))
         put("sources",JsonObject(sources))
     }
     if(data.toString().length>360000)throw BridgeFailure("SNAPSHOT_LIMIT","Too many records in this snapshot. Use individual paged tools.")
@@ -92,6 +113,29 @@ internal suspend fun BridgeApp.wellness(q:Command.Wellness,authorize:()->Unit):J
             result(if(q.tool=="get_nightly_heart_rate")"Samsung Health" else "Samsung Health and Health Connect",
                 JsonObject(rowsOf(nights)+("note" to JsonPrimitive("Longest completed sleep per wake date. Pulse is the sample mean. Other values are within-sleep medians. Missing values are unknown."))))
         }
+        "get_bedtime_forecast" -> bedtime.read().also { authorize() }
+        in caffeineInsightNames -> {
+            val input=snapshot(q,logs)
+            sources.putAll(input.getValue("sources").jsonObject)
+            val base=caffeineInsights(q.tool,input,q.args)
+            val body=if(q.tool!="get_prediction_accuracy")base else JsonObject(base+buildJsonObject {
+                val clean=JsonObject(input+("nights" to input.getValue("classifiedNights")))
+                put("classifiedBacktest",bedtimeBacktest(clean))
+                if("as_of" !in q.args && sources["sleep"]?.jsonPrimitive?.content=="available")
+                    bedtime.scores(q.at.atZone(q.zone),clean.objects("nights"))?.let{put("prospective",it)}
+            })
+            authorize()
+            result(if(q.tool=="get_prediction_accuracy" || q.tool=="get_circadian_schedule")"Samsung Health" else "HealthBridge and Health Connect",body)
+        }
+        "get_beverage_profiles" -> result("HealthBridge",buildJsonObject{put("profiles",JsonArray(beverageProfiles(logs)))})
+        "save_beverage_profile" -> wellnessStore.log(q,authorize)
+        "log_caffeine_free_day" -> {
+            if(q.args.str("clear")!="true"){
+                val events=connect.caffeine(q,logs,q.begin,sources)
+                validateFreeDay(events,sources["nutrition"]?.jsonPrimitive?.content)
+            }
+            wellnessStore.log(q,authorize)
+        }
         "get_caffeine_events" -> result("Health Connect and HealthBridge",q.page(connect.caffeine(q,logs,q.begin,sources)))
         "get_light_exposure" -> result("HealthBridge check-ins",rowsOf(checkIns(q,logs).filter{"daylight_minutes" in it}.map{
             buildJsonObject{put("date",it.str("date"));put("minutes",it.num("daylight_minutes"))}
@@ -125,4 +169,9 @@ internal suspend fun BridgeApp.wellness(q:Command.Wellness,authorize:()->Unit):J
         }
         else -> error("Unknown request")
     }
+}
+
+internal fun validateFreeDay(events:List<JsonObject>,nutrition:String?) {
+    if(events.isNotEmpty())throw BridgeFailure("DOSE_CONFLICT","A caffeine dose already exists for this date. Review the entries first.")
+    if(nutrition !in setOf("available","no records"))throw BridgeFailure("NUTRITION_UNAVAILABLE","Check Health Connect nutrition access before confirming a caffeine-free day.")
 }

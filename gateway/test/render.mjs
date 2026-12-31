@@ -5,8 +5,8 @@ import {names,examples} from './examples.mjs';
 import {readFileSync} from 'node:fs';
 const {chromium}=await import(process.env.HEALTHBRIDGE_PLAYWRIGHT||'playwright-core');
 const allowlist=readFileSync(new URL('../src/protocol.mjs',import.meta.url),'utf8').split('const version')[0];
-assert.deepEqual(new Set([...allowlist.matchAll(/'((?:get_|log_|compute_|delete_)[a-z_]+)'/g)].map(x=>x[1])),new Set(names));
-assert.equal(names.length,58);
+assert.deepEqual(new Set([...allowlist.matchAll(/'((?:get_|log_|compute_|delete_|simulate_|save_)[a-z_]+)'/g)].map(x=>x[1])),new Set(names));
+assert.equal(names.length,71);
 const browser=await chromium.launch({channel:'chrome',headless:true});
 try{
  const page=await browser.newPage();const errors=[],bad=[];
@@ -129,6 +129,54 @@ try{
       if(!denied.text.includes('Fixture unavailable'))bad.push([width,tool,'permission']);
     }
   }
+  const report=examples.compute_wellness_report;
+  const learned=await show({...report,settings:{...report.settings,bedtime:null}});
+  assert.match(learned.text,/Caffeine cutoff\s+14:00/);
+  await target.locator('summary').filter({hasText:'Timing'}).click();
+  assert.match(await target.locator('main').innerText(),/Estimated doses\s+1/);
+  assert.match(await target.locator('main').innerText(),/Remaining range\s+25[.,]2–77[.,]8 mg/);
+  const window=await show({...examples.get_caffeine_window,status:'closed'});
+  assert.match(window.text,/window is closed/);
+  assert.match(window.text,/18 Oct · 14:00/);
+  const unknown=await show({tool:'get_caffeine_remaining',status:'insufficient',remainingMg:null,events48h:0});
+  assert.doesNotMatch(unknown.text,/0 mg/);
+  assert.match(unknown.text,/No estimate/);
+  const scenario=await show({...examples.simulate_caffeine_intake,beforeMg:null,afterMg:20,bedtimeAt:'2026-10-19T17:30:00Z'});
+  assert.match(scenario.text,/19 Oct · 23:00/);
+  assert.match(scenario.text,/Nothing was logged/);
+  await show(examples.get_caffeine_timeline);
+  assert.match(await target.locator('.focus').innerText(),/13:00/);
+  await target.locator('.chart button[aria-pressed=true]').press('ArrowRight');
+  assert.match(await target.locator('.focus').innerText(),/Forecast · 18 Oct · 14:00/);
+  await show(examples.get_caffeine_sleep_analysis);
+  await target.locator('.chart button').nth(3).click();
+  assert.match(await target.locator('.focus').innerText(),/Unknown/);
+  await target.locator('.chart button').nth(2).click();
+  assert.match(await target.locator('.focus').innerText(),/Confirmed free/);
+  const sparseGroups=await show({...examples.get_caffeine_sensitivity,freeNights:0,status:'insufficient'});
+  assert.match(sparseGroups.text,/More nights needed/);
+  assert.doesNotMatch(sparseGroups.text,/-25 min/);
+  const schedule=await show({...examples.get_circadian_schedule,rows:[{bedtime:'23:59',date:'2026-10-17'},{bedtime:'00:03',date:'2026-10-18'}]});
+  assert.match(schedule.text,/00:03/);
+  const accuracy=await show(examples.get_prediction_accuracy);
+  assert.match(accuracy.text,/Bedtime within 30 minutes/);
+  assert.match(accuracy.text,/Caffeine clearance accuracy is unverified/);
+  const quality=await show(examples.get_caffeine_data_quality);
+  assert.match(quality.text,/Conflicts\s+1/);
+  const none=await show({tool:'get_beverage_profiles',profiles:[]});
+  assert.match(none.text,/Save a drink/);
+  const profile=await show({...examples.save_beverage_profile,profile:{name:'<img src=bad>',mg:0,estimated:false}});
+  assert.match(profile.text,/No intake logged/);
+  assert.equal(await target.locator('img').count(),0);
+  assert.match((await show(examples.log_caffeine_free_day)).text,/through now/);
+  assert.match((await show({...examples.log_caffeine_free_day,provisional:false})).text,/completed day/);
+  assert.match((await show({...examples.log_caffeine_free_day,caffeineFree:false})).text,/Marker removed/);
+  const retry=await show({...examples.log_nutrition,alreadySaved:true});
+  assert.match(retry.text,/Meal already saved/);
+  assert.match(retry.text,/Saved profile · 22[.,]5–67[.,]5 mg/);
+  const caffeineMeal=await show(examples.get_meal_diary);
+  assert.match(caffeineMeal.text,/Caffeine\s+1 of 2 entries\s+≈ 45 mg/);
+  assert.doesNotMatch(caffeineMeal.text,/Caffeine low|Caffeine high/);
   const sleep=examples.get_sleep_analysis;
   const sparse=await show({tool:sleep.tool,sleep:{records:[
      {...sleep.sleep.records[0],sleepScore:null,stageMinutes:{}},

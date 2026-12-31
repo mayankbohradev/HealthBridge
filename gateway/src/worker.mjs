@@ -63,7 +63,7 @@ function provider(origin) {
 
 async function handle(request,env,ctx) {
   const url=new URL(request.url),path=url.pathname;
-  if (path==='/health' && request.method==='GET') return Response.json({service:'HealthBridge',version:'4.2'});
+  if (path==='/health' && request.method==='GET') return Response.json({service:'HealthBridge',version:'4.4'});
   if (url.origin!==env.ORIGIN || !(url.protocol==='https:' || url.hostname==='127.0.0.1')) return fail(403,'Invalid host');
   if (!/^[0-9a-f]{64}$/.test(env.DEVICE_SHA256)) return fail(503,'Unpaired');
   const ip=request.headers.get('CF-Connecting-IP')||'local';

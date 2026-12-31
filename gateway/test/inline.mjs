@@ -121,6 +121,52 @@ try {
  assert.equal(await frame.locator('img').count(),0);
  assert.equal(await main.evaluate(e=>e.scrollWidth>e.clientWidth+1),false);
  assert.match(await main.innerText(),/0 mg/);
- console.log('58 tools × 3 widths, theme, resizing, paging, keyboard, partial nutrition and long names',issues.length,'issues',issues.slice(0,8));
+ const forecast=examples.get_bedtime_forecast;
+ await show(forecast);
+ assert.match(await main.innerText(),/Night of 18 Oct 2026/);
+ assert.match(await frame.locator('.bed-labels').innerText(),/23:08\s+18 Oct\s+00:28\s+19 Oct/);
+ assert.match(await main.innerText(),/19 Oct · 00:05/);
+ await frame.locator('summary').filter({hasText:'Personalized preview'}).click();
+ assert.match(await main.innerText(),/Later wake-up than usual/);
+ await frame.locator('summary').filter({hasText:'Forecast details'}).click();
+ assert.match(await main.innerText(),/18 Oct · 18:00/);
+ await show({...forecast,date:'2026-12-31',bedtime:'00:10',bedtimeAt:'2026-12-31T18:40:00Z',
+   windowStart:'23:40',windowEnd:'00:40',personalizedAt:null,personalizedBedtime:'00:25'});
+ assert.match(await frame.locator('.bed-time').innerText(),/00:10\s+1 Jan 2027/);
+ assert.match(await frame.locator('.bed-labels').innerText(),/23:40\s+31 Dec 2026\s+00:40\s+1 Jan 2027/);
+ assert.match(await main.innerText(),/1 Jan · 00:25/);
+ assert.equal(await frame.locator('.bed-track b').evaluate(el=>el.style.left),'50%');
+ assert.equal(await main.evaluate(el=>el.scrollWidth>el.clientWidth+1),false);
+ await show({...forecast,bedtimeAt:null,bedtime:'00:00',windowStart:'23:30',windowEnd:'01:00'});
+ assert.match(await frame.locator('.bed-time').innerText(),/00:00\s+19 Oct 2026/);
+ for(const [status,message] of [['waiting',/Waiting for the next/],['disabled',/Forecasts are off/],['insufficient',/More sleep history/]]){
+   await show({...forecast,status,note:null});
+   assert.match(await main.innerText(),message);
+   assert.doesNotMatch(await main.innerText(),/23:48|00:05|90%/);
+ }
+ const accuracy=examples.get_prediction_accuracy;
+ await show(accuracy);
+ assert.match(await main.innerText(),/Forecasts made in advance/);
+ assert.match(await main.innerText(),/Displayed forecast\s+62[.,]5%/);
+ assert.match(await main.innerText(),/Personalized preview\s+75%/);
+ assert.doesNotMatch(await main.innerText(),/71[.,]43%/);
+ const timeSelector=frame.getByLabel('Forecast time and model');
+ await timeSelector.selectOption({index:1});
+ assert.match(await frame.locator('option:checked').textContent(),/22:00/);
+ assert.match(await main.innerText(),/Stage target\s+90%/);
+ await timeSelector.selectOption({index:2});
+ assert.match(await frame.locator('option:checked').textContent(),/23:00/);
+ assert.match(await main.innerText(),/Personalized preview\s+50%/);
+ await frame.locator('summary').filter({hasText:'Historical backtest'}).click();
+ assert.match(await main.innerText(),/Wake-adjusted blend\s+71[.,]43%/);
+ assert.match(await main.innerText(),/7- and 28-day blend/);
+ await show({...accuracy,prospective:{recorded:1,pending:1,scored:0,excluded:0,stages:[{stage:'late',targetPct:90,evaluatedNights:0}]}});
+ assert.match(await main.innerText(),/Waiting for sleep records/);
+ assert.doesNotMatch(await main.innerText(),/\d%/);
+ await show({...accuracy,prospective:null,classifiedBacktest:null});
+ assert.match(await main.innerText(),/Historical backtest/);
+ assert.match(await main.innerText(),/71[.,]43%/);
+ assert.match(await main.innerText(),/Nightly errors/);
+ console.log(names.length,'tools × 3 widths, theme, resizing, paging, keyboard, partial nutrition and long names',issues.length,'issues',issues.slice(0,8));
  assert.deepEqual(issues,[]);
 }finally{await browser.close()}

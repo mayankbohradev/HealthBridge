@@ -33,6 +33,7 @@ internal data class ServerState(val phase: Phase = Phase.Off, val error: String?
 class BridgeApp : Application() {
     internal val samsung by lazy { SamsungHealthManager(this) }
     internal val connect by lazy { HealthConnectNutritionManager(this) }
+    internal val bedtime by lazy { BedtimeCoordinator(this) }
     internal val wellnessStore by lazy { WellnessStore(this) }
     internal val requests = RequestLog()
     internal val remote by lazy { RemoteAccess(this) }
@@ -127,6 +128,12 @@ class BridgeApp : Application() {
         JsonObject(q.frame()+data+("source" to JsonPrimitive(source)))
     }
 
+    private fun mealDose(meal: Command.Log): MealCaffeine? {
+        val profiles = if (meal.drink.mg != null) emptyList() else
+            wellnessStore.get("logs")?.let(::beverageProfiles).orEmpty()
+        return resolveCaffeine(meal, profiles)
+    }
+
     private suspend fun perform(command: Command, authorize: () -> Unit): JsonObject = when (command) {
         is Command.Summary -> withContext(Dispatchers.IO) {
             healthSummary(Command.Window("get_daily_summary",command.date,command.date,zone=command.zone))
@@ -134,21 +141,30 @@ class BridgeApp : Application() {
         is Command.Query -> samsung.query(command)
         is Command.Window -> expanded(command)
         is Command.Wellness -> withContext(Dispatchers.IO) { wellness(command,authorize) }
-        is Command.Preview -> JsonObject(mealFields(command.meal)+("saved" to JsonPrimitive(false)))
-        is Command.Log -> {
-            val receipt=connect.logNutrition(command.type, command.name, command.calories, command.protein,
-                command.carbs, command.fat, command.date, authorize, command.fiberGrams, command.sodiumMg)
-            JsonObject(receipt + ("meal" to mealFields(command.copy(date=receipt.getValue("date").jsonPrimitive.content))) +
+        is Command.Preview -> withContext(Dispatchers.IO) {
+            JsonObject(mealFields(command.meal, mealDose(command.meal)) + ("saved" to JsonPrimitive(false)))
+        }
+        is Command.Log -> withContext(Dispatchers.IO) {
+            val dose = mealDose(command)
+            val at = command.drink.at ?: mealTime(command.date, java.time.ZonedDateTime.now())
+            val receipt = connect.logNutrition(command.type, command.name, command.calories, command.protein,
+                command.carbs, command.fat, command.date, authorize, command.fiberGrams, command.sodiumMg,
+                dose, at, mealIdentity(command, at), command.drink.at == null)
+            val savedTime = java.time.Instant.parse(receipt.str("time")).atZone(at.zone)
+            JsonObject(receipt + ("meal" to mealFields(command, dose, savedTime)) +
                 ("source" to JsonPrimitive("Health Connect")))
         }
         is Command.Delete -> connect.deleteNutritionRecord(command.id, authorize)
     }
 }
 
-internal fun mealFields(meal:Command.Log) = buildJsonObject {
+internal fun mealFields(meal:Command.Log, dose:MealCaffeine? = resolveCaffeine(meal),
+                        at:java.time.ZonedDateTime = meal.drink.at ?: mealTime(meal.date, java.time.ZonedDateTime.now())) = buildJsonObject {
     put("meal_type",meal.type);put("food_name",meal.name);put("calories",meal.calories)
     put("protein_g",meal.protein);put("carbs_g",meal.carbs);put("fat_g",meal.fat)
     meal.fiberGrams?.let { put("fiber_g",it) }
     meal.sodiumMg?.let { put("sodium_mg",it) }
-    put("date",meal.date ?: java.time.LocalDate.now().toString())
+    put("date",at.toLocalDate().toString())
+    put("time",at.toOffsetDateTime().toString())
+    caffeineFields(dose, meal.drink.at == null)
 }

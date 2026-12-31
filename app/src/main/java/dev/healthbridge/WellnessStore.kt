@@ -44,9 +44,11 @@ internal class WellnessStore(context:Context) {
         // Reports cannot consume the space reserved for confirmed observations.
         if(id=="logs") {
             if(bytes.size>4_000_000)throw BridgeFailure("STORAGE_LIMIT","Log storage is full. No entry saved.")
+        } else if (id == forecastKey || id == "bed-plan") {
+            if (bytes.size > 4_000_000) throw BridgeFailure("STORAGE_LIMIT","Forecast storage is full.")
         } else {
-            val logs=file("logs").baseFile
-            val used=(folder.listFiles()?:error("Storage unavailable")).filter{it!=logs}.sumOf{it.length()}
+            val reserved=listOf("logs",forecastKey,"bed-plan").map{file(it).baseFile}
+            val used=(folder.listFiles()?:error("Storage unavailable")).filter{it !in reserved}.sumOf{it.length()}
             if(used-file.baseFile.length()+bytes.size>60_000_000)
                 throw BridgeFailure("STORAGE_LIMIT","Report storage is full. You can still request a snapshot.")
         }
@@ -63,6 +65,11 @@ internal class WellnessStore(context:Context) {
         val id=report.str("reportId")!!
         if(get(id)==null)put(id,buildJsonObject{put("snapshot",snapshot);put("report",report)},authorize)
     }
+    @Synchronized fun saveForecastData(id:String,data:JsonObject) {
+        require(id == forecastKey || id == "bed-plan")
+        put(id,data){}
+    }
+    fun logs()=get("logs") ?: JsonObject(emptyMap())
     @Synchronized fun log(q:Command.Wellness,authorize:()->Unit):JsonObject {
         val logs=get("logs")?:JsonObject(emptyMap())
         val (next,receipt)=applyEntry(logs,q.copy(at=Instant.now()))
@@ -72,6 +79,17 @@ internal class WellnessStore(context:Context) {
 }
 
 internal fun Command.Wellness.details():String=when(tool) {
+    "save_beverage_profile" -> buildString {
+        append("Save beverage · ").append(args.str("name")).append("\n")
+        append(args.str("mg")).append(" mg")
+        if(args.str("estimated")!="false")append(" (estimated)")
+        args.str("serving_ml")?.let{append(" per $it ml")}
+        args.str("recipe")?.let{append("\n$it")}
+        append("\nReplaces a matching name for future logs only.")
+    }
+    "log_caffeine_free_day" -> if(args.str("clear")=="true")"Remove caffeine-free confirmation · $last"
+        else if(last==at.atZone(zone).toLocalDate())"No caffeine so far · $last\nConfirm again after today to include the full day."
+        else "Confirm no caffeine · $last"
     "log_caffeine_event" -> "Caffeine · "+args.str("mg")+" mg\n"+args.str("time")
     "log_workout_rpe" -> "Workout effort · "+args.str("rpe")+" / 10\n"+args.str("start")+"\nReplaces any rating for this workout."
     else -> "Check-in · $last\n"+args.filterKeys{it!="date"}.entries.joinToString("\n"){
@@ -82,10 +100,38 @@ internal fun Command.Wellness.details():String=when(tool) {
 internal fun observation(logs:JsonObject,id:String,at:Instant):JsonObject? =
     logs.objects(id).lastOrNull{Instant.parse(it.str("recordedAt"))<=at}?.get("entry") as? JsonObject
 
+internal fun beverageProfiles(logs:JsonObject):List<JsonObject> =
+    logs.keys.filter{it.startsWith("beverage/")}.sorted().mapNotNull{observation(logs,it,Instant.MAX)}
+
+internal fun caffeineFreeDates(logs:JsonObject,q:Command.Wellness):List<String> =
+    logs.keys.filter{it.startsWith("free/")}.mapNotNull{observation(logs,it,q.at)}
+        .filter{it.str("caffeineFree")=="true" &&
+            (it.str("provisional")!="true" || it.str("date")==q.at.atZone(q.zone).toLocalDate().toString())}
+        .mapNotNull{it.str("date")}
+        .filter{LocalDate.parse(it) in q.first.minusDays(1)..q.last}.sorted()
+
 internal fun applyEntry(logs:JsonObject,q:Command.Wellness):Pair<JsonObject,JsonObject> {
     val entry:JsonObject
     val id:String
     when(q.tool) {
+        "save_beverage_profile" -> {
+            val name=q.args.str("name")!!.trim().replace(Regex("\\s+")," ")
+            id="beverage/"+name.lowercase(java.util.Locale.ROOT)
+            if(id !in logs && logs.keys.count{it.startsWith("beverage/")}>=100)
+                throw BridgeFailure("PROFILE_LIMIT","Update an existing beverage. The limit is 100 profiles.")
+            entry=buildJsonObject {
+                put("name",name);put("mg",q.args.num("mg")!!);put("estimated",q.args.str("estimated")!="false")
+                q.args.num("serving_ml")?.let{put("serving_ml",it)}
+                q.args.str("recipe")?.let{put("recipe",it.trim())}
+            }
+        }
+        "log_caffeine_free_day" -> {
+            id="free/"+q.last
+            entry=buildJsonObject {
+                put("date",q.last.toString());put("caffeineFree",q.args.str("clear")!="true")
+                put("provisional",q.args.str("clear")!="true" && q.last==q.at.atZone(q.zone).toLocalDate())
+            }
+        }
         "log_caffeine_event" -> {
             val at=OffsetDateTime.parse(q.args.str("time")).toInstant().toString()
             val mg=q.args.num("mg")!!
@@ -114,6 +160,8 @@ internal fun applyEntry(logs:JsonObject,q:Command.Wellness):Pair<JsonObject,Json
         }
     }
     return next to buildJsonObject {
+        if(q.tool=="save_beverage_profile")put("profile",entry)
+        if(q.tool=="log_caffeine_free_day")entry.forEach{(key,value)->put(key,value)}
         put("entry",entry);put("saved",true);put("unchanged",unchanged)
         put("source","HealthBridge");put("savedTo","Encrypted phone storage")
     }
